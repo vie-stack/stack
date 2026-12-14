@@ -66,7 +66,7 @@ Other folders:
   `results/tv-<app>-mixed[-allrows][-<images>][-warm].json` (`--vvirtual 0`, `--images <mode>`); canvas captures of both on the TV are
   `results/tv-*.png`); `scripts/webos.mjs` does the same on an LG webOS TV (an `.ipk` made with
   `ares-package`, `ares-install` and `ares-launch` on a device of `ares-setup-device`, the build
-  lowered to `chrome53` for webOS 4, the same flags and results files); both share `scripts/tv.mjs`
+  lowered to `chrome53` for webOS 4, the same flags; results in `results/webos-<app>*.json`); both share `scripts/tv.mjs`
   (flags, the build into `dist-tv/`, the collector). `scripts/focus.mjs` runs the focus script (`runFocus` in `src/bench.ts`:
   key-to-frame latency of taps and held keys, each tap split into parts (key to handler, JS, wait
   for the frame, frame to draw call), focus JS per move) in headless Chrome and writes
@@ -216,7 +216,7 @@ pnpm --filter example-renderer-bench capture -- --diff /tmp/before /tmp/after
 pnpm --filter example-renderer-bench tizen -- --package-only
 
 # The same on an LG webOS TV (.ipk, the webOS CLI `ares-*`, the TV registered with
-# ares-setup-device and in Developer Mode; the same flags, the same results files)
+# ares-setup-device and in Developer Mode; the same flags; results in results/webos-<app>*.json)
 pnpm --filter example-renderer-bench webos -- --package-only
 
 # The bench's Apple TV bundle without Xcode (after `pnpm build`, which also writes the posters):

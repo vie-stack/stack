@@ -490,7 +490,7 @@ points the CLI's `profiles.path` at it for the signing step only). To check the 
 
 On an LG webOS TV, `scripts/webos.mjs` does the same with the webOS CLI (`ares-package`, `ares-install`,
 `ares-launch`; the TV registered with `ares-setup-device`, `webos -- <DEVICE>`) and the same flags and
-results; the build is lowered to `chrome53` (`BENCH_TARGET`, `--target`) since webOS 4.x runs
+results (in `results/webos-<app>*.json`); the build is lowered to `chrome53` (`BENCH_TARGET`, `--target`) since webOS 4.x runs
 Chromium 53. `--inspect` prints the app's Web Inspector address (`ares-inspect`). Both scripts share
 `scripts/tv.mjs`. When `ares-install` fails with `Unknown method "install" for category "/dev"`, the
 TV's Developer Mode is off or stale: check the Developer Mode app, then restart the TV.

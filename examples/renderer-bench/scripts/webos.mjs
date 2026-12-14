@@ -1,5 +1,6 @@
 // Builds the benchmark as an LG webOS TV app (.ipk), installs it on a TV and starts it, then
-// collects the results the TV sends back: the same pages, flags and results as scripts/tizen.mjs.
+// collects the results the TV sends back: the same pages, flags and results as scripts/tizen.mjs,
+// into results/webos-<app>*.json.
 //
 //   pnpm build                                                     # the packages
 //   pnpm --filter example-renderer-bench webos -- <DEVICE>         # build, package, install, launch
