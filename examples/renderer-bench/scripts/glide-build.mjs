@@ -26,6 +26,7 @@ if (r.status !== 0) process.exit(r.status || 1);
 const b = spawnSync("npx", ["vite", "build", "--logLevel", "warn"], {
   cwd: root,
   stdio: "inherit",
+  shell: process.platform === "win32",
   env: { ...process.env, BENCH_TIZEN: "glide", BENCH_TARGET: "chrome53", BENCH_OUT: "dist-glide" },
 });
 if (b.status !== 0) process.exit(b.status || 1);
