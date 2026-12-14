@@ -42,7 +42,8 @@ const groups = [
 
 // BENCH_TIZEN=<page>: the build of one page for the packaged Tizen app (scripts/tizen.mjs). Its
 // files load from file: URLs, where module scripts may be refused: one classic script per page
-// (iife, no chunks), into dist-tizen/.
+// (iife, no chunks), into dist-tizen/. BENCH_TARGET and BENCH_OUT change its syntax target (default
+// chrome68) and folder: scripts/glide-build.mjs builds glide.html for Chrome 53 engines into dist-glide/.
 const tizen = process.env.BENCH_TIZEN;
 const classicScripts = {
   name: "classic-scripts",
@@ -62,9 +63,9 @@ export default defineConfig({
   // @solidtv/solid ships .jsx that the plugin above compiles: keep it out of the pre-bundle.
   optimizeDeps: { exclude: ["@solidtv/solid"] },
   build: {
-    target: "chrome68",
+    target: (tizen && process.env.BENCH_TARGET) || "chrome68",
     manifest: !tizen,
-    outDir: tizen ? "dist-tizen" : "dist",
+    outDir: tizen ? process.env.BENCH_OUT || "dist-tizen" : "dist",
     emptyOutDir: !tizen,
     // BENCH_PROFILE=1: readable function names in CPU profiles (sizes are measured without it).
     minify: !process.env.BENCH_PROFILE,
@@ -77,6 +78,7 @@ export default defineConfig({
             solidtv: page("solidtv"),
             lightning: page("lightning"),
             grid: page("grid"),
+            glide: page("glide"),
           },
       output: tizen ? { format: "iife", codeSplitting: false } : { codeSplitting: { groups } },
     },

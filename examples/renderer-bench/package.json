@@ -16,7 +16,9 @@
     "capture": "node scripts/capture.mjs",
     "focus": "node scripts/focus.mjs",
     "grid": "node scripts/grid.mjs",
-    "tmdb": "node scripts/tmdb.mjs"
+    "tmdb": "node scripts/tmdb.mjs",
+    "glide": "node scripts/glide.mjs",
+    "glide-build": "node scripts/glide-build.mjs"
   },
   "dependencies": {
     "@lightningjs/renderer": "3.15.0",

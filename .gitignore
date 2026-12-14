@@ -21,9 +21,4 @@ examples/host/public/builtin/
 examples/renderer-bench/public/img/
 examples/renderer-bench/public/tmdb/
 examples/renderer-bench/dist-tizen/
-# Packages tvs writes (tvs.config.ts outDir), the Rust output of the desktop and phone examples, and
-# the Android and Xcode projects the Tauri CLI makes for the phone example.
-dist-tv/
-examples/renderer-bench/desktop/src-tauri/target/
-examples/renderer-bench/mobile/src-tauri/target/
-examples/renderer-bench/mobile/src-tauri/gen/
+examples/renderer-bench/dist-glide/
