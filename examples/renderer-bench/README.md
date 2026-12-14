@@ -134,7 +134,17 @@ pnpm --filter example-renderer-bench tizen -- <TV_IP> --scene mixed --rows 30 --
 pnpm --filter example-renderer-bench tizen -- <TV_IP> --scene mixed --rows 30 --runs 5 --warm
 pnpm --filter example-renderer-bench tizen -- <TV_IP> --scene mixed --rows 30 --runs 5 --images real
 pnpm --filter example-renderer-bench tizen -- <TV_IP> --scene mixed --rows 30 --runs 5 --apps lightning
+pnpm --filter example-renderer-bench webos -- <DEVICE> --scene mixed --rows 30 --runs 5
+pnpm --filter example-renderer-bench webos -- <DEVICE> --scene mixed --rows 30 --runs 5 --warm
 ```
+
+`webos` is `tizen` for an LG webOS TV, with the same flags and results files: it packages the
+pages as an `.ipk` (`ares-package`), installs and starts it with `ares-install` and `ares-launch` on
+`<DEVICE>`, a TV registered with `ares-setup-device` (Developer Mode on, its key fetched with
+`ares-novacom --getkey`), and closes it between launches. The build is lowered to `chrome53` for
+the Chromium 53 of webOS 4.x (`--target` for another); `--inspect` prints the Web Inspector address
+of the app on the TV (`ares-inspect`). Both scripts share `scripts/tv.mjs`: the flags, the build
+into `dist-tv/` and the collector on port 5191, which the TV must reach.
 
 `--apps` picks the pages (`bench`: `viestack,viestack-all,solidtv,lightning` by default; `tizen`:
 `viestack,solidtv,lightning`, a different one first in each launch). `bench --merge` keeps the

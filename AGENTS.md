@@ -56,15 +56,18 @@ Other folders:
   throttling and writes `results/results.{json,md}` (`--scene mixed --rows <n>`:
   `results/mixed.{json,md}`; `--vvirtual 0` and `--images <mode>` add `-allrows`, `-<mode>`; `--apps` picks the pages and
   `--merge` keeps the other pages' results in the file); `scripts/tizen.mjs` builds it as a Tizen TV
-  app (`BENCH_TIZEN=<page>` builds in `vite.config.js`: one classic script per page, into
-  `dist-tizen/`, git-ignored), signs it with the active Tizen Studio profile, installs and starts
+  app (`BENCH_TV=<page>` builds in `vite.config.js`: one classic script per page, into
+  `dist-tv/`, git-ignored), signs it with the active Tizen Studio profile, installs and starts
   it with `sdb`, and collects the TV's results on port 5191 (`results/tv-<app>.json`, the median of
   `--runs <n>` launches; `--apps viestack,solidtv,lightning` picks the pages each launch runs, in turn
   first; with `--warm` each page runs the key script twice and the second pass goes
   to `results/tv-<app>-warm.json`; with `--focus` the pages run the focus script instead, ours also
   with `?repeat`, into `results/tv-<app>-focus.json`; `--scene mixed` writes
   `results/tv-<app>-mixed[-allrows][-<images>][-warm].json` (`--vvirtual 0`, `--images <mode>`); canvas captures of both on the TV are
-  `results/tv-*.png`). `scripts/focus.mjs` runs the focus script (`runFocus` in `src/bench.ts`:
+  `results/tv-*.png`); `scripts/webos.mjs` does the same on an LG webOS TV (an `.ipk` made with
+  `ares-package`, `ares-install` and `ares-launch` on a device of `ares-setup-device`, the build
+  lowered to `chrome53` for webOS 4, the same flags and results files); both share `scripts/tv.mjs`
+  (flags, the build into `dist-tv/`, the collector). `scripts/focus.mjs` runs the focus script (`runFocus` in `src/bench.ts`:
   key-to-frame latency of taps and held keys, each tap split into parts (key to handler, JS, wait
   for the frame, frame to draw call), focus JS per move) in headless Chrome and writes
   `results/focus.{json,md}`; with `--tv` it writes the table of the TV's focus results to
@@ -211,6 +214,10 @@ pnpm --filter example-renderer-bench capture -- --diff /tmp/before /tmp/after
 # pass in the same page too, --damage for our page with `damage` on, --scene mixed --rows 30 for
 # the mixed scene)
 pnpm --filter example-renderer-bench tizen -- --package-only
+
+# The same on an LG webOS TV (.ipk, the webOS CLI `ares-*`, the TV registered with
+# ares-setup-device and in Developer Mode; the same flags, the same results files)
+pnpm --filter example-renderer-bench webos -- --package-only
 
 # The bench's Apple TV bundle without Xcode (after `pnpm build`, which also writes the posters):
 # installs the NativeScript project (about 800 MB: @nativescript/canvas ships native builds) and

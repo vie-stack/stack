@@ -40,10 +40,11 @@ const groups = [
   { name: "lightning-renderer", test: /@lightningjs[\\/]renderer/, priority: 1 },
 ];
 
-// BENCH_TIZEN=<page>: the build of one page for the packaged Tizen app (scripts/tizen.mjs). Its
-// files load from file: URLs, where module scripts may be refused: one classic script per page
-// (iife, no chunks), into dist-tizen/.
-const tizen = process.env.BENCH_TIZEN;
+// BENCH_TV=<page>: the build of one page for the packaged TV app (scripts/tizen.mjs,
+// scripts/webos.mjs). Its files load from file: URLs, where module scripts may be refused: one
+// classic script per page (iife, no chunks), into dist-tv/. BENCH_TARGET lowers the syntax for
+// older engines (chrome53 for webOS 4).
+const tvPage = process.env.BENCH_TV;
 const classicScripts = {
   name: "classic-scripts",
   transformIndexHtml: {
@@ -58,19 +59,19 @@ const classicScripts = {
 export default defineConfig({
   base: "./",
   oxc: { jsx: "preserve" },
-  plugins: tizen ? [universalJsx, polyfills, classicScripts] : [universalJsx, polyfills],
+  plugins: tvPage ? [universalJsx, polyfills, classicScripts] : [universalJsx, polyfills],
   // @solidtv/solid ships .jsx that the plugin above compiles: keep it out of the pre-bundle.
   optimizeDeps: { exclude: ["@solidtv/solid"] },
   build: {
-    target: "chrome68",
-    manifest: !tizen,
-    outDir: tizen ? "dist-tizen" : "dist",
-    emptyOutDir: !tizen,
+    target: process.env.BENCH_TARGET || "chrome68",
+    manifest: !tvPage,
+    outDir: tvPage ? "dist-tv" : "dist",
+    emptyOutDir: !tvPage,
     // BENCH_PROFILE=1: readable function names in CPU profiles (sizes are measured without it).
     minify: !process.env.BENCH_PROFILE,
     rolldownOptions: {
-      input: tizen
-        ? { [tizen]: page(tizen) }
+      input: tvPage
+        ? { [tvPage]: page(tvPage) }
         : {
             index: page("index"),
             viestack: page("viestack"),
@@ -78,7 +79,7 @@ export default defineConfig({
             lightning: page("lightning"),
             grid: page("grid"),
           },
-      output: tizen ? { format: "iife", codeSplitting: false } : { codeSplitting: { groups } },
+      output: tvPage ? { format: "iife", codeSplitting: false } : { codeSplitting: { groups } },
     },
   },
   server: { port: 5190 },

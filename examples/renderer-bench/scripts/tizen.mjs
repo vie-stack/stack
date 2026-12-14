@@ -31,23 +31,11 @@
 // Tools: TIZEN_CLI (default ~/tizen-studio/tools/ide/bin/tizen) and SDB (default
 // ~/tizen-studio/tools/sdb, else the VS Code Tizen extension's copy).
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { X509Certificate } from "node:crypto";
-import { createServer } from "node:http";
-import { homedir, networkInterfaces } from "node:os";
-import { fileURLToPath } from "node:url";
-import { format } from "prettier";
-import { png } from "./images.mjs";
+import { homedir } from "node:os";
+import { build, collect, hostFor, opt, out, packageOnly, port, run, target as tvIp } from "./tv.mjs";
 
-const root = fileURLToPath(new URL("..", import.meta.url));
-const args = process.argv.slice(2).filter((a) => a !== "--");
-const flag = (name) => args.includes(`--${name}`);
-const opt = (name, fallback) => {
-  const i = args.indexOf(`--${name}`);
-  return i >= 0 ? args[i + 1] : fallback;
-};
-const tvIp = args.find((a) => /^\d+\.\d+\.\d+\.\d+$/.test(a) && args[args.indexOf(a) - 1] !== "--host");
-const packageOnly = flag("package-only");
 if (!tvIp && !packageOnly) {
   console.error("Usage: pnpm --filter example-renderer-bench tizen -- <TV_IP> [--profile <name>] [--host <ip>]");
   process.exit(1);
@@ -55,7 +43,6 @@ if (!tvIp && !packageOnly) {
 
 const PACKAGE = "tvstkbench";
 const APP_ID = `${PACKAGE}.RendererBench`;
-const port = Number(opt("port", "5191"));
 const home = homedir();
 const tizenCli = process.env.TIZEN_CLI || `${home}/tizen-studio/tools/ide/bin/tizen`;
 const sdb =
@@ -75,53 +62,10 @@ const profiles =
   [cliProfiles, `${home}/.tizen-extension-platform/server/sdktools/sdk-data/profile/profiles.xml`].find(lists);
 if (!profiles || !lists(profiles)) throw new Error(`No profiles.xml lists the profile "${profile}" (pass --profiles).`);
 
-// This computer's address on the TV's network.
-const host =
-  opt("host") ||
-  (() => {
-    const all = Object.values(networkInterfaces())
-      .flat()
-      .filter((a) => a && a.family === "IPv4" && !a.internal)
-      .map((a) => a.address);
-    const prefix = tvIp ? tvIp.split(".").slice(0, 3).join(".") + "." : "";
-    return all.find((a) => prefix && a.startsWith(prefix)) || all[0];
-  })();
-const report = `http://${host}:${port}/results`;
-const mixed = opt("scene", "home") === "mixed";
-// --vvirtual 0: the mixed scene makes every row (results/tv-<app>-mixed-allrows.json).
-const allRows = mixed && opt("vvirtual", "1") === "0";
-// --images real or real-local (src/images.ts; `node scripts/tmdb.mjs download` first for
-// real-local, whose JPEGs go into the package): results/tv-<app>-mixed-<images>.json.
-const images = opt("images", "generated");
-const apps = opt("apps", "viestack,solidtv,lightning")
-  .split(",")
-  .filter((a) => ["viestack", "solidtv", "lightning"].includes(a));
-if (!apps.length) throw new Error("No valid apps in --apps (use viestack, solidtv, lightning).");
-const suffix = mixed ? "-mixed" + (allRows ? "-allrows" : "") + (images === "generated" ? "" : "-" + images) : "";
+const report = `http://${hostFor(tvIp)}:${port}/results`;
 
-const run = (cmd, list, options = {}) => {
-  console.log(`$ ${[cmd, ...list].join(" ")}`);
-  const r = spawnSync(cmd, list, { stdio: "inherit", ...options });
-  if (r.status !== 0) throw new Error(`${cmd} ${list[0]} failed (exit ${r.status}).`);
-};
-
-// 1. Build: one classic-script page per build (vite.config.js, BENCH_TIZEN).
-const out = root + "dist-tizen/";
-rmSync(out, { recursive: true, force: true });
-run("node", ["scripts/mixed-images.mjs"], { cwd: root });
-for (const page of ["index", "viestack", "solidtv", "lightning"])
-  run("npx", ["vite", "build", "--logLevel", "warn"], { cwd: root, env: { ...process.env, BENCH_TIZEN: page } });
-
-// 2. The app: config.xml, an icon, where to send results.
-// The launcher starts the configured apps by itself once per launch, unless --manual.
-writeFileSync(
-  out + "bench-config.js",
-  `window.BENCH_REPORT = ${JSON.stringify(packageOnly && !tvIp ? "" : report)};\nwindow.BENCH_AUTO = ${!flag("manual")};\nwindow.BENCH_APPS = ${JSON.stringify(apps)};\nwindow.BENCH_WARM = ${flag("warm")};\nwindow.BENCH_FOCUS = ${flag("focus")};\nwindow.BENCH_DAMAGE = ${flag("damage")};\nwindow.BENCH_SCENE = ${JSON.stringify(mixed ? `&scene=mixed&rows=${Number(opt("rows", "30"))}${allRows ? "&vvirtual=0" : ""}${images === "generated" ? "" : "&images=" + images}` : "")};\n`,
-);
-writeFileSync(
-  out + "icon.png",
-  png(117, 117, (x, y) => (Math.hypot(x - 58, y - 58) < 40 ? [124, 255, 124] : [11, 11, 15])),
-);
+// 1. Build (scripts/tv.mjs), then the app's config.xml.
+build(packageOnly && !tvIp ? "" : report, 117);
 writeFileSync(
   out + "config.xml",
   `<?xml version="1.0" encoding="UTF-8"?>
@@ -139,7 +83,7 @@ writeFileSync(
 `,
 );
 
-// 3. Sign and package.
+// 2. Sign and package.
 for (const f of readdirSync(out)) if (f.endsWith(".wgt")) rmSync(out + f);
 // The CLI reads profiles from its "profiles.path" setting: point it at the file that lists the
 // profile for this step only.
@@ -162,13 +106,13 @@ renameSync(out + made, out + wgt);
 console.log(`Package: ${out}${wgt}`);
 if (packageOnly) process.exit(0);
 
-// 4. Connect, install, launch.
+// 3. Connect, install, launch.
 if (!sdb) throw new Error("No sdb found (set SDB).");
 const connect = execFileSync(sdb, ["connect", `${tvIp}:26101`], { encoding: "utf8" });
 console.log(connect.trim());
 if (!/connected/.test(connect) || /failed|unable|error/i.test(connect))
   throw new Error(
-    `sdb could not connect to ${tvIp}:26101. On the TV: Developer Mode on, Host PC IP ${host}, then restart the TV.`,
+    `sdb could not connect to ${tvIp}:26101. On the TV: Developer Mode on, Host PC IP ${hostFor(tvIp)}, then restart the TV.`,
   );
 const devices = execFileSync(sdb, ["devices"], { encoding: "utf8" });
 const serial = (devices.split("\n").find((l) => l.startsWith(`${tvIp}:`)) || "").split(/\s+/)[0] || `${tvIp}:26101`;
@@ -191,117 +135,19 @@ if (duid && listed.length && !listed.includes(duid))
   );
 run(tizenCli, ["install", "-n", wgt, "-s", serial, "--", out]);
 
-// 5. The collector, then the app. With --runs N the app is started again until each renderer has
-// N results; results/tv-<app>.json holds the median of each number and every run.
-const runs = Math.max(1, Number(opt("runs", "1")));
-// The mixed scene's results are named tv-<app>-mixed[-allrows][-<images>][-warm].
-const got = {};
-if (flag("focus")) {
-  for (const app of apps) {
-    got[app + "-focus"] = [];
-    if (app === "viestack") got["viestack-repeat-focus"] = [];
-  }
-} else for (const app of apps) for (const pass of flag("warm") ? ["", "-warm"] : [""]) got[app + suffix + pass] = [];
-// The median of each number, also inside objects and arrays (the focus run's sections and bursts,
-// the mixed scene's phases and kinds, which every run lists in the same order).
-const medianOf = (list) => {
-  const out = Array.isArray(list[list.length - 1]) ? [...list[list.length - 1]] : { ...list[list.length - 1] };
-  for (const k in out)
-    if (typeof out[k] === "number") {
-      const v = list.map((r) => r[k]).sort((a, b) => a - b);
-      out[k] = v.length % 2 ? v[v.length >> 1] : Math.round(((v[v.length / 2 - 1] + v[v.length / 2]) / 2) * 100) / 100;
-    } else if (out[k] && typeof out[k] === "object") out[k] = medianOf(list.map((r) => r[k]));
-  return out;
-};
-const median = (list) => ({ ...medianOf(list), runs: list });
-const line = (r, label) =>
-  `${r.renderer}${r.app.endsWith("-warm") ? " (second pass)" : ""} on the TV${label}: ${r.fpsAvg} fps (1% low ${r.fpsP1Low}), dropped ${r.dropped}, frame p50/p95/max ` +
-  `${r.frameP50}/${r.frameP95}/${r.frameMax} ms, rAF work ${r.rafMsAvg} ms (p95 ${r.rafMsP95}), draw calls ` +
-  `${r.drawCallsAvg}, textures ${(r.textureBytes / 1048576).toFixed(1)} MB, first frame ${r.firstFrameMs} ms` +
-  (r.scene === "mixed"
-    ? `, key to frame p50/p95 ${r.latencyP50}/${r.latencyP95} ms${r.mismatches ? `, focus off the script ${r.mismatches} times (${r.firstMismatch})` : ""}` +
-      (r.blank ? `, CONTENT AREA BLANK after ${r.blank} of ${r.probes} keys (${r.firstBlank})` : "")
-    : "");
-const focusLine = (r, label) =>
-  `${r.renderer}${r.app.includes("repeat") ? " with @vie-stack/focus/repeat" : ""} focus on the TV${label}: taps p50/p95/max ` +
-  `${r.tap.latencyP50}/${r.tap.latencyP95}/${r.tap.latencyMax} ms, held ${r.hold.latencyP50}/${r.hold.latencyP95}/${r.hold.latencyMax} ms, ` +
-  `dropped ${r.tap.dropped}+${r.hold.dropped}, engine ${r.engineMsAvg} ms (max ${r.engineMsMax}), ends ${r.bursts.map((b) => b.final).join(" ")}` +
-  (r.tap.parts
-    ? `, tap parts p50 input/js/wait/frame ${["input", "js", "wait", "frame"].map((k) => r.tap.parts.p50[k]).join("/")}`
-    : "");
-// `tizen run` sometimes fails right after the app was closed: try again once, 5 s later. A page
-// that stalls on the TV sends nothing: with no result for 5 minutes, the app is started again.
-let watchdog;
-const launch = () => {
-  clearTimeout(watchdog);
-  watchdog = setTimeout(() => {
-    console.log("No result for 5 minutes: starting the app again.");
-    spawnSync(sdb, ["-s", serial, "shell", "0", "was_kill", APP_ID], { stdio: "ignore" });
-    setTimeout(launch, 3000);
-  }, 300000);
-  try {
-    run(tizenCli, ["run", "-p", APP_ID, "-s", serial]);
-  } catch {
-    spawnSync("sleep", ["5"]);
-    run(tizenCli, ["run", "-p", APP_ID, "-s", serial]);
-  }
-};
-const server = createServer((req, res) => {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  if (req.method !== "POST" || !req.url.startsWith("/results")) return res.end();
-  let body = "";
-  req.on("data", (d) => (body += d));
-  req.on("end", async () => {
-    res.end("ok");
-    let r;
+// 4. The collector (scripts/tv.mjs), then the app. `tizen run` sometimes fails right after the app
+// was closed: try again once, 5 s later.
+const close = () => spawnSync(sdb, ["-s", serial, "shell", "0", "was_kill", APP_ID], { stdio: "ignore" });
+collect(
+  "tv",
+  report,
+  () => {
     try {
-      r = JSON.parse(body);
+      run(tizenCli, ["run", "-p", APP_ID, "-s", serial]);
     } catch {
-      return console.log("A result that is not JSON:", body.slice(0, 200));
+      spawnSync("sleep", ["5"]);
+      run(tizenCli, ["run", "-p", APP_ID, "-s", serial]);
     }
-    // Past --runs (after a restart by the watchdog), a renderer's results are not kept.
-    if (!got[r.app] || got[r.app].length >= runs) return;
-    clearTimeout(watchdog);
-    got[r.app].push(r);
-    console.log(
-      `\n${r.tap ? focusLine(r, ` (run ${got[r.app].length} of ${runs})`) : line(r, ` (run ${got[r.app].length} of ${runs})`)}\n  ${r.userAgent}`,
-    );
-    const list = got[r.app];
-    mkdirSync(root + "results", { recursive: true });
-    writeFileSync(
-      root + `results/tv-${r.app}.json`,
-      await format(JSON.stringify(median(list)), { parser: "json", printWidth: 120 }),
-    );
-    const left = Object.keys(got).filter((a) => got[a].length < runs);
-    if (!left.length) {
-      for (const a in got) {
-        const m = median(got[a]);
-        console.log((m.tap ? focusLine : line)(m, runs > 1 ? `, median of ${runs} runs` : ""));
-      }
-      console.log(
-        `All results are in: ${Object.keys(got)
-          .map((a) => `results/tv-${a}.json`)
-          .join(", ")}.`,
-      );
-      server.close();
-      clearTimeout(watchdog);
-    } else if (
-      Object.keys(got).every((a) => got[a].length === got[Object.keys(got)[0]].length || got[a].length >= runs)
-    ) {
-      // Both are in for this round: start the app again for the next one.
-      spawnSync(sdb, ["-s", serial, "shell", "0", "was_kill", APP_ID], { stdio: "ignore" });
-      setTimeout(launch, 3000);
-    }
-  });
-});
-server.listen(port, "0.0.0.0", () => {
-  console.log(`Listening for results on ${report}`);
-  // A copy left open by an earlier run would only come to the front, without its auto-run.
-  spawnSync(sdb, ["-s", serial, "shell", "0", "was_kill", APP_ID], { stdio: "ignore" });
-  launch();
-  console.log(
-    flag("manual")
-      ? 'On the TV: pick "Run all" and press Enter; do not touch the remote until the launcher shows again.'
-      : "The TV runs the renderers by itself in a few seconds; do not touch the remote until the launcher shows again.",
-  );
-});
+  },
+  close,
+);
