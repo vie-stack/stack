@@ -56,10 +56,36 @@ const classicScripts = {
   },
 };
 
+// Chromium 53 (webOS 4.x) refuses fetch() of file: URLs, which @lightningjs/renderer uses for its
+// SDF font and images: when fetch fails on a file: page, load the URL with XMLHttpRequest instead.
+// Engines whose fetch works (Tizen) never take this path.
+const FILE_FETCH = `(function () {
+  var f = window.fetch;
+  if (!f || location.protocol !== "file:") return;
+  window.fetch = function (url, init) {
+    return f(url, init).catch(function (e) {
+      var href = new URL(typeof url === "string" ? url : url.url, location.href).href;
+      if (href.indexOf("file:") !== 0) throw e;
+      return new Promise(function (resolve, reject) {
+        var x = new XMLHttpRequest();
+        x.open("GET", href);
+        x.responseType = "blob";
+        x.onload = function () { resolve(new Response(x.response, { status: 200 })); };
+        x.onerror = function () { reject(e); };
+        x.send();
+      });
+    });
+  };
+})();`;
+const fileFetch = {
+  name: "file-fetch",
+  transformIndexHtml: () => [{ tag: "script", children: FILE_FETCH, injectTo: "head-prepend" }],
+};
+
 export default defineConfig({
   base: "./",
   oxc: { jsx: "preserve" },
-  plugins: tvPage ? [universalJsx, polyfills, classicScripts] : [universalJsx, polyfills],
+  plugins: tvPage ? [universalJsx, polyfills, fileFetch, classicScripts] : [universalJsx, polyfills],
   // @solidtv/solid ships .jsx that the plugin above compiles: keep it out of the pre-bundle.
   optimizeDeps: { exclude: ["@solidtv/solid"] },
   build: {

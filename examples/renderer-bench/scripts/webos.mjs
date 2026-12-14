@@ -69,6 +69,7 @@ if (packageOnly) process.exit(0);
 run("ares-install", ["-d", device.name, ipk]);
 let inspecting = !flag("inspect");
 collect(
+  "webos",
   report,
   () => {
     run("ares-launch", ["-d", device.name, APP_ID]);

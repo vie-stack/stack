@@ -102,10 +102,11 @@ const focusLine = (r, label) =>
     : "");
 
 // Listens for results on `report`, starts the app with `launch()` and, with --runs N, closes it
-// with `close()` and starts it again until each page has N results; results/tv-<app>.json holds
+// with `close()` and starts it again until each page has N results; results/<prefix>-<app>.json
+// (tv- for Tizen, webos- for webOS) holds
 // the median of each number and every run. A page that stalls on the TV sends nothing: with no
 // result for 5 minutes, the app is started again.
-export function collect(report, launch, close) {
+export function collect(prefix, report, launch, close) {
   const got = {};
   if (flag("focus")) {
     for (const app of apps) {
@@ -145,7 +146,7 @@ export function collect(report, launch, close) {
       );
       mkdirSync(root + "results", { recursive: true });
       writeFileSync(
-        root + `results/tv-${r.app}.json`,
+        root + `results/${prefix}-${r.app}.json`,
         await format(JSON.stringify(median(got[r.app])), { parser: "json", printWidth: 120 }),
       );
       const left = Object.keys(got).filter((a) => got[a].length < runs);
@@ -156,7 +157,7 @@ export function collect(report, launch, close) {
         }
         console.log(
           `All results are in: ${Object.keys(got)
-            .map((a) => `results/tv-${a}.json`)
+            .map((a) => `results/${prefix}-${a}.json`)
             .join(", ")}.`,
         );
         server.close();
