@@ -145,7 +145,10 @@ The desktop run writes `results/mixed[-allrows][-real|-real-local].{json,md}`; t
 to the same file as a run without it: keep a copy of that one first. When no result comes for 5
 minutes (a page stalled on the TV), `tizen` starts the app again. In a browser:
 `viestack.html?scene=mixed&rows=30&run&fps` (add `&vvirtual=0`, `&images=real`; the same on
-`solidtv.html` and `lightning.html`).
+`solidtv.html` and `lightning.html`). `&glide` (ours) scrolls the rails at a constant speed
+(`@js-stack/renderer/glide`, 1500 px/s; `&glide=<px/s>` for another) instead of the 250 ms ease;
+`bench -- --scene mixed --apps viestack,viestack-glide` runs both (`viestack-glide` is not in the
+default `--apps`).
 
 ## As a desktop app
 

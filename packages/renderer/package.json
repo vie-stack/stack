@@ -19,6 +19,10 @@
       "types": "./dist/animation.d.ts",
       "import": "./dist/animation.js"
     },
+    "./glide": {
+      "types": "./dist/glide.d.ts",
+      "import": "./dist/glide.js"
+    },
     "./virtual": {
       "types": "./dist/virtual.d.ts",
       "import": "./dist/virtual.js"

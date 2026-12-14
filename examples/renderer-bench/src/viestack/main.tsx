@@ -6,10 +6,12 @@
 // its previous move); ?sized loads each poster at the size it is drawn
 // (`createImageUrlDecoder`, as from a resizing CDN);
 // ?scene=mixed&rows=<n> draws the mixed scene (src/mixed/scene.ts) instead, its rows made only
-// around the screen (?vvirtual=0: every row).
+// around the screen (?vvirtual=0: every row); there ?glide[=<px/s>] scrolls the rails at a constant
+// speed (`@js-stack/renderer/glide`, default 1500 px/s) instead of the 250 ms ease.
 import { mounted } from "../bench";
 import { createRenderer } from "@js-stack/renderer";
 import { createAnimator } from "@js-stack/renderer/animation";
+import { createGlide } from "@js-stack/renderer/glide";
 import { createStatsOverlay } from "@js-stack/renderer/stats";
 import { createImageUrlDecoder } from "@js-stack/renderer/image-url";
 import { render } from "@js-stack/renderer/solid";
@@ -38,6 +40,7 @@ const renderer = createRenderer({
     : undefined,
 });
 const animator = createAnimator(renderer);
+const glide = params.has("glide") ? createGlide(renderer, { speed: Number(params.get("glide")) || 1500 }) : undefined;
 const focus = createFocusEngine();
 if (params.has("repeat")) {
   const keys = createKeyRepeat(focus);
@@ -66,6 +69,7 @@ font
         mixed ? (
           <MixedApp
             animator={animator}
+            railAnimator={glide || animator}
             renderer={renderer}
             rows={rows}
             virtual={virtual}

@@ -4,7 +4,7 @@
 // "@js-stack/renderer/solid/nav"; the binding never imports it.
 import { children, onCleanup, type Element as SolidElement } from "solid-js";
 import type { ActionHandler, FocusEngine, FocusNode, GroupOptions } from "@vie-stack/focus";
-import type { Animator, Easing } from "../animation";
+import type { Easing, ScrollAnimator } from "../animation";
 import { runLayout } from "../layout";
 import { Node } from "../node";
 import { createVirtualList, type VirtualList } from "../virtual";
@@ -51,8 +51,11 @@ export interface NavProps {
   scroll?: ScrollMode;
   /** For `start`: where the item goes from the start of the viewport. Default: `padding`. */
   offset?: number;
-  /** Animates scrolling; without it, scrolling jumps. */
-  animator?: Animator;
+  /**
+   * Animates scrolling: an animator (`duration`, `easing`), or a glide from
+   * `@js-stack/renderer/glide` for a constant speed. Without it, scrolling jumps.
+   */
+  animator?: ScrollAnimator;
   /** Milliseconds of a scroll. Default 250. */
   duration?: number;
   easing?: Easing;

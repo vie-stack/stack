@@ -9,6 +9,7 @@ description: Keep vie-stack packages small and runnable on old TV engines - opti
 
 - Each optional part is a subpath export (`@js-stack/micro/solid`, `@js-stack/hot-update/js-crypto`,
   `@js-stack/api/auth`, `@js-stack/api/solid`, `@js-stack/renderer/animation`,
+  `@js-stack/renderer/glide`,
   `@js-stack/player/youtube`), built from its own
   `src/<sub>.ts`. The root entry (`src/index.ts`) and the modules it imports never import a
   subpath. Types may be shared through a types-only file (`src/types.ts`).
@@ -50,7 +51,7 @@ Adding an opt-in subpath:
 
 1. Add `scripts/size/<sub>.ts`: the plain app plus the subpath.
 2. Add its dist module to `OPT_IN` (micro's `solid`, `vite` and `polyfills`, hot-update's
-   `js-crypto`, `node` and `node/*`, api's `auth` and `solid`, renderer's `animation`, `virtual`,
+   `js-crypto`, `node` and `node/*`, api's `auth` and `solid`, renderer's `animation`, `glide`, `virtual`,
    `stats`, `image-url`, `dynamic-texture`, `backdrop`, `resize`, `subpixel`, `solid`, `solid/jsx-runtime` and `solid/nav`, focus's `repeat` and `memory` today).
 3. `pnpm build && node scripts/size-check.mjs --write` (its budget), then `pnpm size`.
 

@@ -177,6 +177,14 @@ create its canvas through `document`.
   on the same property takes its velocity and its last frame time (`make`'s `last`), so a new target
   every frame does not restart its clock. `overshoot: false` stops a spring on its target.
   Both are options of one animation: an animation that does not ask keeps today's motion.
+- `./glide` (`src/glide.ts`, `createGlide(renderer, { speed })`): constant-speed scrolling for the
+  `animator` of a virtual list or `Row`/`Column`/`Grid` (typed `ScrollAnimator`: `tween`, `stop`,
+  `target`). A tween of a property already moving only changes its target and keeps `last` (the
+  time of its last frame), so held keys keep one speed; the step is `speed` times the frame time
+  (16 ms on the first frame, 100 ms at most) and the last step is the target itself (no
+  overshoot; whole-pixel targets end on whole pixels). Keep it its own subpath: neither the root
+  nor `./animation` imports it. Try it with the mixed scene's `?glide[=<px/s>]` (`bench -- --scene
+mixed --apps viestack,viestack-glide`).
 - The fragment shaders (`FRAGMENTS` in `gl.ts`, after `HEAD`) are the cost on a TV: on the 2020
   Samsung (Mali) a full-screen layer of a plain texture or color costs well under 2 ms, one with
   the rounded-rect distance about 5 ms. They run in `mediump` (texture coordinates `highp`); the
@@ -343,7 +351,7 @@ maxTexture, noUint })`).
 - The owner's rule is no quality loss: no RGB565, no compressed textures, no lower render
   resolution, no lossy resize. A change meant to draw the same picture shows 0 differing pixels
   in `capture --diff` (below) before and after; explain any pixel that differs or drop the change.
-- Opt-in parts stay subpaths: the root never imports `animation`, `virtual`, `stats`, `image-url`, `dynamic-texture`, `backdrop`,
+- Opt-in parts stay subpaths: the root never imports `animation`, `glide`, `virtual`, `stats`, `image-url`, `dynamic-texture`, `backdrop`,
   `resize`, `subpixel` or `solid`,
   and imports `@vie-stack/focus` nowhere but as a type in `solid`. Check with `pnpm size`.
 - Chromium 68 rules apply (no class fields: `declare` and assign in the constructor).
@@ -430,7 +438,7 @@ it.
 
 Pages take `?run` (run the script on load and show the result on screen), `?fps` (a DOM fps box,
 both apps), `?stats` (the renderer's own overlay), `?damage`, `?sized` (posters at their drawn
-size through `./image-url`) and `?virtual=0` (ours), `?focus`
+size through `./image-url`) and `?virtual=0` (ours), `?glide[=<px/s>]` (ours, mixed scene: rails at a constant speed), `?focus`
 (with `?run`: the focus script instead, `runFocus`), `?repeat` (ours: keys through
 `@vie-stack/focus/repeat`).
 

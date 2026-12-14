@@ -1,7 +1,7 @@
 // @js-stack/renderer/virtual: a virtual list, rail or grid. Only the items on the screen (and a
 // margin) exist as nodes; scrolling moves one content node (a translate); an item that leaves can
 // be handed to the next one that comes (`reuse`). Import it from "@js-stack/renderer/virtual".
-import type { Animator, Easing } from "./animation";
+import type { Easing, ScrollAnimator } from "./animation";
 import { runLayout } from "./layout";
 import { Node } from "./node";
 
@@ -77,8 +77,11 @@ export interface VirtualListOptions {
   align?: "start" | "edge" | "center";
   /** For `start`: where the item goes. Default 0. */
   offset?: number;
-  /** Animates scrolling (translate only). Without it, scrolling jumps. */
-  animator?: Animator;
+  /**
+   * Animates scrolling (translate only): an animator (`duration`, `easing`), or a glide from
+   * `@js-stack/renderer/glide` for a constant speed. Without it, scrolling jumps.
+   */
+  animator?: ScrollAnimator;
   /** Milliseconds of a scroll. Default 250. */
   duration?: number;
   easing?: Easing;
