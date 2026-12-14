@@ -507,6 +507,28 @@ the page's WebSocket for the DevTools protocol. Sample `__renderer.stats` per
 the scene's cost per extra replay. `readPixels` does not wait for the GPU there. Pick a local port nothing else listens on
 (a desktop Chrome with remote debugging often holds 9222/9333).
 
+### The glide test page (`glide.html`)
+
+`src/glide/main.tsx`: seven layouts one under the other (posters, 16:9 cards, banners, circles, a
+200-item virtual rail, a `Grid`, a `Column`), all scrolled through one `ScrollAnimator` that
+hands each tween to the mode picked with the top bar, keys 1 to 5 or the color keys: the
+animator's 250 ms ease, a glide per scrolled node at 1500, 2500 or 4000 px/s, or catch-up (the
+page's own ticker sets each moving glide's `speed` to `CATCH` (2.5, `?catch=`) times the key rate
+times the distance left in steps, at least 1500 px/s). `window.__glide.check()` holds the arrows on
+each layout in each mode (a press, repeats every `repeat` ms after 400 ms) and records how far the
+focused card went out of its layout's visible area, frames it was wholly out, how far behind the
+layout was at the last key, how long it moved after it, blank cards and frame gaps.
+
+```bash
+pnpm --filter example-renderer-bench tmdb download   # once: the movie images
+pnpm --filter example-renderer-bench glide-build     # dist-glide/: static, one classic script for Chrome 53
+pnpm --filter example-renderer-bench glide -- --dist dist-glide --throttle 4 [--repeat 50]
+```
+
+`glide-build` fails when the script does not parse as ES2016 or calls a built-in newer than
+Chrome 53 that it does not know to be guarded (`APIS` in `scripts/glide-build.mjs`); a TV with a
+newer engine runs the same folder. Its numbers on the desktop: the bench README.
+
 ### The virtual grid (`grid.html`)
 
 `src/grid/main.ts` is a grid of 1000 posters (6 per line) moved by `@vie-stack/focus`, with every

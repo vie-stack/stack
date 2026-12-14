@@ -12,7 +12,7 @@
 // spread, optional catch binding, ...) and call no built-in Chrome 53 lacks beyond those
 // LEGACY_POLYFILLS (from @js-stack/micro/polyfills) or GLIDE_POLYFILLS below define. A text scan,
 // like scripts/legacy-check.mjs: it may miss a use.
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -20,6 +20,7 @@ import { parse } from "acorn";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const out = join(root, "dist-glide");
+rmSync(out, { recursive: true, force: true });
 const r = spawnSync("node", ["scripts/mixed-images.mjs"], { cwd: root, stdio: "inherit" });
 if (r.status !== 0) process.exit(r.status || 1);
 const b = spawnSync("npx", ["vite", "build", "--logLevel", "warn"], {

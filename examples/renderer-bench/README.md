@@ -121,6 +121,96 @@ screen's size while its children reach further would be culled once it scrolls a
 content area would draw nothing: the read-back after every Up and Down (`blank`) is 0 in every run
 of this page, on the desktop and on the TV.
 
+## The glide test page
+
+`glide.html` (`src/glide/main.tsx`) is for trying `@js-stack/renderer/glide` with a remote. It
+puts seven layouts one under the other, and the page scrolls between them:
+
+- a row of posters (240x360);
+- a row of 16:9 cards (400x225);
+- a row of banners (1280x480, about one and a half per screen);
+- a row of circles (150);
+- a virtual rail of 200 items;
+- a `Grid` of 6 x 8;
+- a `Column` of 20.
+
+The images are the bench's movie images from `public/tmdb/` (`?images=generated` or `real` for the
+others). Every layout scrolls with one mode:
+
+| Key                      | Mode                        |
+| ------------------------ | --------------------------- |
+| 1, Red                   | Eased 250 ms (the animator) |
+| 2 (Green cycles 2, 3, 4) | Glide 1500 px/s             |
+| 3                        | Glide 2500 px/s             |
+| 4                        | Glide 4000 px/s             |
+| 5, Yellow                | Glide catch-up              |
+| Blue                     | The next mode               |
+
+Up from the first row reaches a top bar with the same modes (OK picks one). `?mode=` picks the
+mode to start with, otherwise the page starts with glide 2500. Catch-up is built in the page on
+`glide.speed` only. Each frame, it sets a moving row's speed to 2.5 (`?catch=`) times the key rate
+(the step between its last two targets over the time between them) times the distance left in
+steps, and never below 1500 px/s. While a key repeats, the row keeps up with focus; once the keys
+stop, the speed falls back to 1500 px/s and the row ends linearly. The overlay at the top right
+shows the mode, the frames drawn per second ("idle" when nothing is drawn), the frames that came
+more than 25 ms after the one before since the last mode change, and the focused item.
+
+```bash
+pnpm build
+pnpm --filter example-renderer-bench tmdb download  # once
+pnpm --filter example-renderer-bench glide-build    # dist-glide/: static files for Chrome 53 engines (webOS 4.5)
+pnpm --filter example-renderer-bench glide -- --dist dist-glide --throttle 4 [--repeat 50]
+```
+
+`dist-glide/` is a plain static folder: `glide.html`, one classic script lowered to Chrome 53
+syntax with the legacy polyfills first, the images and the font. Open it from any web server or
+put it in a packaged TV app; no dev server is needed. `glide-build` fails when the script does not
+parse as ES2016, or when it calls a built-in newer than Chrome 53 that the script does not guard.
+The two guarded ones in there are the object spread helper's `Object.getOwnPropertyDescriptors`
+and Solid's read of `Symbol.asyncIterator`.
+
+`glide` runs `window.__glide.check()` in headless Chrome. For each layout and mode, it holds the
+arrow along the layout for 2 s: one press, then a repeat every `--repeat` ms (default 100) after
+400 ms. It then holds the arrow back the other way. It writes `results/glide*.{json,md}`. The
+columns:
+
+- **out**: the most pixels, and the number of frames, that the focused card was outside its
+  layout's visible area (the screen for a row, the clip for the grid and the column).
+- **gone**: the frames in which it was wholly outside. Every move costs at least one such frame,
+  because focus moves before the layout does.
+- **behind at release**: how far the layout still had to go after the last key, in items.
+- **moving after release**: how long, in ms, the layout kept moving after the last key.
+- **blank**: frames that showed an image not loaded yet.
+- **fps**, slow frames and the worst gap.
+
+A hold that leaves the layout, for example Down past the grid's last row, is marked "left it", and
+its frames outside the layout are not counted.
+
+What it showed on the desktop (Apple M2, headless Chrome 158, the `dist-glide` build; CPU 1x and
+4x, a repeat every 100 ms; 4x also with a repeat every 50 ms):
+
+- **Frames and blanks:** every hold in every mode ran at 60 fps with at most one slow frame, and
+  no frame showed a blank card. The one exception is the eased banners, where the next banner
+  showed unloaded for 2 to 10 frames.
+- **Glide 1500 px/s** cannot keep up with keys every 100 ms on wide steps. At release it was 7 items
+  behind on the posters, 10.6 on the 16:9 cards, 4.4 on the banners and 7.8 on the long rail. It then
+  kept moving for 1.3 s, 3 s, 3.9 s and 1.5 s, and the focused card was off the screen for 145 to 270
+  frames of a hold.
+- **Glide 2500 px/s** keeps up on the posters and the circles (1.5 items behind, about 170 ms after
+  release). It still falls 7 items behind on the 16:9 cards (1.2 s after release) and 3 on the
+  banners (1.6 s).
+- **Glide 4000 px/s** keeps up everywhere at a 100 ms repeat except on the banners (1 to 1.4 items,
+  0.3 to 0.5 s). At a 50 ms repeat it falls 3 to 12 items behind on the posters, the 16:9 cards and
+  the long rail.
+- **Catch-up** was one item behind at release (the item of the last key itself) on every row, at
+  both repeat rates. It stopped 50 to 117 ms after release, and the focused card was wholly off the
+  screen for at most one frame per hold. The ease, for comparison, takes 250 ms after release, and
+  its focused card is off the screen for about 30 frames of a Left hold.
+- **Banners:** a step of 1312 px is longer than any fixed speed covers between keys every 100 ms.
+  Only catch-up and the ease keep the focused banner on the screen.
+- **Grid and column:** their steps are short, so every mode keeps up. Catch-up and the fixed
+  glides stop 33 to 83 ms after release, the ease 250 ms.
+
 ## Run it
 
 ```bash

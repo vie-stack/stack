@@ -606,6 +606,8 @@ interface Hold {
   fps: number;
   slow: number;
   worstMs: number;
+  /** Focus left the layout during the hold (its frames there are not counted as out). */
+  left: boolean;
 }
 const frame = () => new Promise<number>((r) => requestAnimationFrame(r));
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -615,7 +617,8 @@ function visibleArea(si: number): { x: number; y: number; w: number; h: number }
   const s = SECTIONS[si]!;
   const r = liveRect(sectionNodes[si]!);
   if (s.kind === "row") return { x: 0, y: 0, w: STAGE.width, h: STAGE.height };
-  return { x: r.x + PAD, y: r.y + TITLE + RING, w: viewW(s), h: viewH(s) };
+  // The clip of the grid or column (its items start at its left edge, inside the ring's margin).
+  return { x: r.x + PAD - RING, y: r.y + TITLE, w: viewW(s) + 2 * RING, h: viewH(s) + 2 * RING };
 }
 async function settle(): Promise<void> {
   let still = 0;
@@ -644,6 +647,7 @@ async function hold(si: number, key: string, ms: number, repeat: number): Promis
     fps: 0,
     slow: 0,
     worstMs: 0,
+    left: false,
   };
   const first = focus.focused();
   let pressing = true;
@@ -674,12 +678,18 @@ async function hold(si: number, key: string, ms: number, repeat: number): Promis
     }
     const f = focus.focused();
     if (!f) break;
+    // Only while focus is in this layout (a held Down leaves the grid for the column below).
+    let inside = false;
+    for (let k: Node | null = f.data as Node; k; k = k.parent) if (k === sectionNodes[si]) inside = true;
+    if (!inside) out.left = true;
     const r = liveRect(f.data as Node);
     const a = visibleArea(si);
     const o = Math.max(a.x - r.x, r.x + r.w - (a.x + a.w), a.y - r.y, r.y + r.h - (a.y + a.h), 0);
-    if (o > 0.5) out.outFrames++;
-    if (o > out.outPx) out.outPx = Math.round(o);
-    if (r.x + r.w <= a.x || r.x >= a.x + a.w || r.y + r.h <= a.y || r.y >= a.y + a.h) out.goneFrames++;
+    if (inside) {
+      if (o > 0.5) out.outFrames++;
+      if (o > out.outPx) out.outPx = Math.round(o);
+      if (r.x + r.w <= a.x || r.x >= a.x + a.w || r.y + r.h <= a.y || r.y >= a.y + a.h) out.goneFrames++;
+    }
     let blank = 0;
     images[si]!.forEach((n) => {
       if (loaded.has(n)) return;

@@ -93,9 +93,9 @@ if (errors.length) console.error("Page errors:\n  " + errors.join("\n  "));
 const head = `Headless Chrome ${browser.version()}, CPU ${throttle}x, arrows held ${holdMs} ms, a repeat every ${repeat} ms after 400 ms.`;
 let md = `${head}\n\n| Layout | Mode | Key | presses | moves | out (px / frames) | gone frames | behind at release (items) | moving after release (ms) | blank frames (max cards) | fps | slow frames | worst gap (ms) |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n`;
 for (const r of results)
-  md += `| ${r.layout} | ${r.mode} | ${r.key.replace("Arrow", "")} | ${r.presses} | ${r.moves} | ${r.outPx} / ${r.outFrames} | ${r.goneFrames} | ${r.behindItems} | ${r.afterMs} | ${r.blankFrames} (${r.blankMax}) | ${r.fps} | ${r.slow} | ${r.worstMs} |\n`;
+  md += `| ${r.layout} | ${r.mode} | ${r.key.replace("Arrow", "")}${r.left ? " (left it)" : ""} | ${r.presses} | ${r.moves} | ${r.outPx} / ${r.outFrames} | ${r.goneFrames} | ${r.behindItems} | ${r.afterMs} | ${r.blankFrames} (${r.blankMax}) | ${r.fps} | ${r.slow} | ${r.worstMs} |\n`;
 mkdirSync(join(root, "results"), { recursive: true });
-const name = `glide${opt("dist") ? "-" + opt("dist") : ""}${throttle > 1 ? "-x" + throttle : ""}${modes || layouts || query ? "-part" : ""}`;
+const name = `glide${opt("dist") ? "-" + opt("dist") : ""}${throttle > 1 ? "-x" + throttle : ""}${repeat !== 100 ? "-r" + repeat : ""}${modes || layouts || query ? "-part" : ""}`;
 writeFileSync(join(root, `results/${name}.json`), JSON.stringify({ head, results }, null, 2));
 writeFileSync(join(root, `results/${name}.md`), await format(md, { parser: "markdown", printWidth: 120 }));
 console.log(md);
