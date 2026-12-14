@@ -145,10 +145,17 @@ The desktop run writes `results/mixed[-allrows][-real|-real-local].{json,md}`; t
 to the same file as a run without it: keep a copy of that one first. When no result comes for 5
 minutes (a page stalled on the TV), `tizen` starts the app again. In a browser:
 `viestack.html?scene=mixed&rows=30&run&fps` (add `&vvirtual=0`, `&images=real`; the same on
-`solidtv.html` and `lightning.html`). `&glide` (ours) scrolls the rails at a constant speed
-(`@js-stack/renderer/glide`, 1500 px/s; `&glide=<px/s>` for another) instead of the 250 ms ease;
+`solidtv.html` and `lightning.html`). `&glide` (ours) scrolls each rail at a constant speed (`@js-stack/renderer/glide`) of one item per
+90 ms (`&glide=<ms>` for another) instead of the 250 ms ease. A constant speed falls behind keys that
+come faster than it moves, and the key script presses Left every 60 ms, ten times, then waits 400
+ms: at about 94 ms per item or slower a rail is still moving at the next Down, which then enters the
+row below from the moving card (a key off the script);
 `bench -- --scene mixed --apps viestack,viestack-glide` runs both (`viestack-glide` is not in the
-default `--apps`).
+default `--apps`). On the desktop (headless Chrome 158, Apple M2, median of 3 runs,
+CPU 1x, 4x, 6x) both kept 60 fps with 0 dropped frames, frame p95 16.7 ms, 0 keys off the script
+and 0 blank reads; rAF work avg / p95 was 0.27 / 0.70, 0.24 / 1.10, 0.31 / 1.40 ms eased and 0.29 /
+0.80, 0.13 / 0.70, 0.17 / 0.90 ms at a constant speed, and the main thread at 4x was busy 1480 and
+1517 ms of the 55 s run (one profile each).
 
 ## As a desktop app
 

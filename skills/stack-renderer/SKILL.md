@@ -183,7 +183,7 @@ create its canvas through `document`.
   time of its last frame), so held keys keep one speed; the step is `speed` times the frame time
   (16 ms on the first frame, 100 ms at most) and the last step is the target itself (no
   overshoot; whole-pixel targets end on whole pixels). Keep it its own subpath: neither the root
-  nor `./animation` imports it. Try it with the mixed scene's `?glide[=<px/s>]` (`bench -- --scene
+  nor `./animation` imports it. Try it with the mixed scene's `?glide[=<ms per item>]` (`bench -- --scene
 mixed --apps viestack,viestack-glide`).
 - The fragment shaders (`FRAGMENTS` in `gl.ts`, after `HEAD`) are the cost on a TV: on the 2020
   Samsung (Mali) a full-screen layer of a plain texture or color costs well under 2 ms, one with
@@ -438,7 +438,7 @@ it.
 
 Pages take `?run` (run the script on load and show the result on screen), `?fps` (a DOM fps box,
 both apps), `?stats` (the renderer's own overlay), `?damage`, `?sized` (posters at their drawn
-size through `./image-url`) and `?virtual=0` (ours), `?glide[=<px/s>]` (ours, mixed scene: rails at a constant speed), `?focus`
+size through `./image-url`) and `?virtual=0` (ours), `?glide[=<ms>]` (ours, mixed scene: each rail at a constant speed of one item per <ms>, default 90), `?focus`
 (with `?run`: the focus script instead, `runFocus`), `?repeat` (ours: keys through
 `@vie-stack/focus/repeat`).
 

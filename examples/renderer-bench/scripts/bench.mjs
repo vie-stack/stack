@@ -54,7 +54,7 @@ const query = [
 const APPS = [
   { id: "viestack", name: "@js-stack/renderer", path: "viestack.html" },
   { id: "viestack-all", name: "@js-stack/renderer, no virtual rails", path: "viestack.html?virtual=0" },
-  // Not in the default list: the rails of the mixed scene at a constant speed (?glide, 1500 px/s).
+  // Not in the default list: the rails of the mixed scene at a constant speed (?glide: an item per 90 ms).
   { id: "viestack-glide", name: "@js-stack/renderer, constant-speed rails", path: "viestack.html?glide" },
   { id: "solidtv", name: "@solidtv/renderer", path: "solidtv.html" },
   { id: "lightning", name: "@lightningjs/renderer", path: "lightning.html" },

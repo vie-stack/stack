@@ -42,7 +42,7 @@ Other folders:
 - `examples/renderer-bench`: the benchmark of `@js-stack/renderer` against `@solidtv/renderer` and
   `@lightningjs/renderer` (used directly, `src/lightning/`) on the same OTT home screen (hero, nav, 6 rails of 20 cards), or with `?scene=mixed&rows=<n>` the
   mixed scene (`src/mixed/`: a side menu and rows of banners, posters, wide cards, featured posters,
-  vertical lists and grids; `src/viestack/Mixed.tsx` (`?glide[=<px/s>]`: its rails scroll at a constant speed, the bench's `--apps viestack-glide`), `src/solidtv/Mixed.tsx`, `src/lightning/Mixed.ts`; its key script checks
+  vertical lists and grids; `src/viestack/Mixed.tsx` (`?glide[=<ms>]`: each rail scrolls at a constant speed of one item per <ms>, default 90, the bench's `--apps viestack-glide`), `src/solidtv/Mixed.tsx`, `src/lightning/Mixed.ts`; its key script checks
   that every app lands focus alike and that the content area draws after each Up and Down; rows made only around the screen, `?vvirtual=0` makes every row;
   docs in `examples/renderer-bench/README.md`). `?images=real` (TMDB CDN JPEGs) or
   `?images=real-local` (the same from `public/tmdb/`, git-ignored) on every page and scene

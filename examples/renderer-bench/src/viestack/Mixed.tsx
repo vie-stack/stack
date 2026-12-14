@@ -33,8 +33,8 @@ import {
 
 interface Ctx {
   animator: Animator;
-  /** Scrolls the rails: the animator, or a glide (?glide). */
-  railAnimator: ScrollAnimator;
+  /** Scrolls a rail of items `step` apart: the animator, or a glide (?glide). */
+  railAnimator(step: number): ScrollAnimator;
   renderer: Renderer;
   rows: Row[];
   preload: number;
@@ -133,15 +133,16 @@ function Rail(props: { row: Row; ctx: Ctx; virtual: boolean }) {
   let content!: Node;
   const disposers = new Map<number, () => void>();
   const step = s.w + s.gap;
+  const rail = props.ctx.railAnimator(step);
   const onFocus = (i: number) => {
     // Entered from another row (Up or Down): jump (see `lastKey`).
     const animate = !lastKey.vertical;
     if (list) list.scrollTo(i, animate);
     else {
       const x = -Math.min(Math.max(0, PAD * 2 + count * step - s.gap - STAGE.width), i * step);
-      if (animate) props.ctx.railAnimator.tween(content, { x }, { duration: 250 });
+      if (animate) rail.tween(content, { x }, { duration: 250 });
       else {
-        props.ctx.railAnimator.stop(content, "x");
+        rail.stop(content, "x");
         content.x = x;
       }
     }
@@ -171,7 +172,7 @@ function Rail(props: { row: Row; ctx: Ctx; virtual: boolean }) {
       gap: s.gap,
       padding: PAD,
       viewport: STAGE.width,
-      animator: props.ctx.railAnimator,
+      animator: rail,
       duration: 250,
       create(i) {
         const holder = new Node();
@@ -322,8 +323,8 @@ function Menu() {
 
 export function MixedApp(props: {
   animator: Animator;
-  /** Scrolls the rails (a glide with ?glide). */
-  railAnimator: ScrollAnimator;
+  /** Scrolls a rail of items `step` apart (a glide with ?glide). */
+  railAnimator(step: number): ScrollAnimator;
   renderer: Renderer;
   rows: Row[];
   virtual: boolean;
