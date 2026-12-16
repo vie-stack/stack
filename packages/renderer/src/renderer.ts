@@ -542,6 +542,8 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
       if (!layerNodes[i]) {
         layerNodes[i] = node;
         node.layerIndex = i;
+        // No place yet: `layerOrigin` gives it one in this same walk.
+        node.ox = node.oy = NaN;
         return;
       }
   }
@@ -559,25 +561,33 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
     const outer = st ? st.layer : null;
     let ox = 0;
     let oy = 0;
+    // The outer layer's offset as drawn (on whole canvas pixels when it holds still).
+    let x = node.wx * ratio;
+    let y = node.wy * ratio;
     if (outer && outer.layerIndex > 0) {
       if (layerStamp[outer.layerIndex] !== stamp) layerOrigin(outer, stamp);
       ox = outer.ox;
       oy = outer.oy;
+      x += offsets[outer.layerIndex * 2]!;
+      y += offsets[outer.layerIndex * 2 + 1]!;
     }
-    const still = node.ox === ox + node.wx && node.oy === oy + node.wy;
-    node.ox = ox + node.wx;
-    node.oy = oy + node.wy;
+    ox += node.wx;
+    oy += node.wy;
+    // A new layer (NaN, see `assignLayer`) comes from nowhere: it holds still.
+    const movesX = node.ox === node.ox && node.ox !== ox;
+    const movesY = node.oy === node.oy && node.oy !== oy;
+    node.ox = ox;
+    node.oy = oy;
     const i = node.layerIndex;
     layerStamp[i] = stamp;
-    const x = node.ox * ratio;
-    const y = node.oy * ratio;
     // A layer that moves is drawn where it is, to a fraction of a canvas pixel, so a slow scroll (a
     // glide slowing down, the end of an ease) moves by even steps instead of whole-pixel ones (1, 0,
     // 1, 0). One that holds still is drawn on whole canvas pixels, so its text is sharp: the frame
-    // after one stopped between pixels works its origin out again (`unrounded`), and rounds it.
-    offsets[i * 2] = still ? px.round(x) : x;
-    offsets[i * 2 + 1] = still ? px.round(y) : y;
-    if (!still && (x % 1 || y % 1)) unrounded = true;
+    // after one stopped between pixels works its origin out again (`unrounded`), and rounds it. Each
+    // axis on its own: a line that runs sideways keeps its height, as sharp there as at rest.
+    offsets[i * 2] = movesX ? x : px.round(x);
+    offsets[i * 2 + 1] = movesY ? y : px.round(y);
+    if ((movesX && x % 1) || (movesY && y % 1)) unrounded = true;
   }
   const layerStamp: number[] = [];
   for (let i = 0; i < MAX_LAYERS; i++) layerStamp.push(0);

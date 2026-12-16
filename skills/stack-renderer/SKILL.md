@@ -23,8 +23,9 @@ create its canvas through `document`.
   `shiftSlot` and `release` call `see()` with the quad's old and new bounds plus its layer's
   offset; `rebuild` hashes the on-screen slots of the new order; a change of a layer's offset
   counts. A layer that moved this frame has its exact (fractional) canvas offset; one that holds
-  still (`exact` unchanged) or was just placed is rounded, and `unrounded` keeps one more frame
-  coming to round a layer that stopped between pixels (`roundLayers`). On a TV every presented frame costs (below), so keep new changes going through
+  still or was just placed is rounded, each axis on its own (`layerOrigin`: a line that runs sideways
+  keeps its height on a whole pixel), from where the layer around it is drawn. `unrounded` keeps one
+  more frame coming to round a layer that stopped between pixels. On a TV every presented frame costs (below), so keep new changes going through
   `see()` or setting `shown`.
 - The walks of every frame (`update`, `collect`, the batches of `rebuild`) use indexed `for` loops:
   `for...of` runs far slower on the TVs' old engines (Chromium 53 on webOS 4.5).
