@@ -181,7 +181,8 @@ that scrolls up and down, a rail's content (the virtual list's content is a laye
 - A layer that moves is drawn where it is, to a fraction of a canvas pixel, so a slow scroll (a
   glide slowing down, the end of an ease) moves by even steps instead of whole-pixel ones (1, 0, 1,
   0). Once it holds still for a frame it is drawn on whole canvas pixels, so its text is sharp (with
-  [`subpixel`](#js-stackrenderersubpixel) it stays where it is).
+  [`subpixel`](#js-stackrenderersubpixel) it stays where it is). Each axis on its own: a layer that
+  only moves sideways (a line of text that runs) keeps its height on a whole pixel.
 - 63 layers can be active at once (the GPU's uniform space); a layer past that acts as a plain
   node until an index comes free, and then takes it: what it holds is written again in its space.
   Layers nest.
