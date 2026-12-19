@@ -219,7 +219,7 @@ TV, median of 5 launches:
 | home, warm               | lightning | 51.8 | 87      | 16.9 / 39.5          | 73         | 49.4          | 31.1         | 850              | -                           | 1.6 / 7.3               | -     |
 
 LG webOS TV (TV_KH: 55UM7300PTA, 2019, webOS 4.5, firmware 05.40.97, Chromium 53 engine,
-1920x1080), median of 5 launches of the packaged app (`webos -- <DEVICE> --apps tvstack,solidtv`),
+1920x1080), median of 5 launches of the packaged app (`webos -- <DEVICE> --apps viestack,solidtv`),
 both pages in each launch, in turn first; 0 keys off the script and 0 blank reads of the content
 area in every run of both pages. Lightning was not measured on LG yet (its page runs there: in a
 run stopped early it drew the mixed scene in 5 launches with 0 blank reads, and the home scene in 1). Measured on main at 2ba53ee (the 128 MB `imageBudget`

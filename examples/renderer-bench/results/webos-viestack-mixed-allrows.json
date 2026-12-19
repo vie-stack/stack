@@ -1,6 +1,6 @@
 {
-  "app": "tvstack-mixed-allrows",
-  "renderer": "@tv-stack/renderer",
+  "app": "viestack-mixed-allrows",
+  "renderer": "@js-stack/renderer",
   "scene": "mixed",
   "rows": 30,
   "virtualRows": false,
@@ -278,8 +278,8 @@
   "screen": [1920, 1080],
   "runs": [
     {
-      "app": "tvstack-mixed-allrows",
-      "renderer": "@tv-stack/renderer",
+      "app": "viestack-mixed-allrows",
+      "renderer": "@js-stack/renderer",
       "scene": "mixed",
       "rows": 30,
       "virtualRows": false,
@@ -557,8 +557,8 @@
       "screen": [1920, 1080]
     },
     {
-      "app": "tvstack-mixed-allrows",
-      "renderer": "@tv-stack/renderer",
+      "app": "viestack-mixed-allrows",
+      "renderer": "@js-stack/renderer",
       "scene": "mixed",
       "rows": 30,
       "virtualRows": false,
@@ -836,8 +836,8 @@
       "screen": [1920, 1080]
     },
     {
-      "app": "tvstack-mixed-allrows",
-      "renderer": "@tv-stack/renderer",
+      "app": "viestack-mixed-allrows",
+      "renderer": "@js-stack/renderer",
       "scene": "mixed",
       "rows": 30,
       "virtualRows": false,
@@ -1115,8 +1115,8 @@
       "screen": [1920, 1080]
     },
     {
-      "app": "tvstack-mixed-allrows",
-      "renderer": "@tv-stack/renderer",
+      "app": "viestack-mixed-allrows",
+      "renderer": "@js-stack/renderer",
       "scene": "mixed",
       "rows": 30,
       "virtualRows": false,
@@ -1394,8 +1394,8 @@
       "screen": [1920, 1080]
     },
     {
-      "app": "tvstack-mixed-allrows",
-      "renderer": "@tv-stack/renderer",
+      "app": "viestack-mixed-allrows",
+      "renderer": "@js-stack/renderer",
       "scene": "mixed",
       "rows": 30,
       "virtualRows": false,
