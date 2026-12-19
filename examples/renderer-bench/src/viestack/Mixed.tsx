@@ -4,7 +4,7 @@
 // and changes its background; nothing scales.
 import { For, createMemo, createSignal, onCleanup } from "solid-js";
 import { Node, type Renderer } from "@js-stack/renderer";
-import type { Animator } from "@js-stack/renderer/animation";
+import type { Animator, ScrollAnimator } from "@js-stack/renderer/animation";
 import { createVirtualList, type VirtualList } from "@js-stack/renderer/virtual";
 import { registerFocus, renderInto, unregisterFocus } from "@js-stack/renderer/solid";
 import type { GroupOptions } from "@vie-stack/focus";
@@ -33,6 +33,8 @@ import {
 
 interface Ctx {
   animator: Animator;
+  /** Scrolls a rail of items `step` apart: the animator, or a glide (?glide). */
+  railAnimator(step: number): ScrollAnimator;
   renderer: Renderer;
   rows: Row[];
   preload: number;
@@ -131,14 +133,18 @@ function Rail(props: { row: Row; ctx: Ctx; virtual: boolean }) {
   let content!: Node;
   const disposers = new Map<number, () => void>();
   const step = s.w + s.gap;
+  const rail = props.ctx.railAnimator(step);
   const onFocus = (i: number) => {
     // Entered from another row (Up or Down): jump (see `lastKey`).
     const animate = !lastKey.vertical;
     if (list) list.scrollTo(i, animate);
     else {
       const x = -Math.min(Math.max(0, PAD * 2 + count * step - s.gap - STAGE.width), i * step);
-      if (animate) props.ctx.animator.tween(content, { x }, { duration: 250 });
-      else content.x = x;
+      if (animate) rail.tween(content, { x }, { duration: 250 });
+      else {
+        rail.stop(content, "x");
+        content.x = x;
+      }
     }
   };
   const tile = (item: Item, i: number) => (
@@ -166,7 +172,7 @@ function Rail(props: { row: Row; ctx: Ctx; virtual: boolean }) {
       gap: s.gap,
       padding: PAD,
       viewport: STAGE.width,
-      animator: props.ctx.animator,
+      animator: rail,
       duration: 250,
       create(i) {
         const holder = new Node();
@@ -317,6 +323,8 @@ function Menu() {
 
 export function MixedApp(props: {
   animator: Animator;
+  /** Scrolls a rail of items `step` apart (a glide with ?glide). */
+  railAnimator(step: number): ScrollAnimator;
   renderer: Renderer;
   rows: Row[];
   virtual: boolean;
@@ -333,6 +341,7 @@ export function MixedApp(props: {
   });
   const ctx: Ctx = {
     animator: props.animator,
+    railAnimator: props.railAnimator,
     renderer: props.renderer,
     rows: props.rows,
     preload: props.preload,

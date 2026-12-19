@@ -28,3 +28,4 @@ examples/renderer-bench/mobile/src-tauri/target/
 examples/renderer-bench/mobile/src-tauri/gen/
 examples/renderer-bench/dist-tv/
 examples/renderer-bench/dist-tv-ipk/
+examples/renderer-bench/dist-glide/

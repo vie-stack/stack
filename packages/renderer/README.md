@@ -252,6 +252,33 @@ leaves the numbers ends on its target.
 animator.spring(list, { y: -960 }, { stiffness: 400, damping: 40, maxStep: 34, overshoot: false });
 ```
 
+### `@js-stack/renderer/glide`
+
+```ts
+import { createGlide } from "@js-stack/renderer/glide";
+
+const glide = createGlide(renderer, { speed: 1500 }); // pixels per second
+const rail = createVirtualList({ parent: railNode, count: 20, itemSize: 240, gap: 24, animator: glide, create });
+<Row w={1920} gap={24} animator={glide} />; // the same on Row, Column and Grid
+```
+
+Scrolling at a constant speed: linear, no ease in or out. Pass a glide where a virtual list or
+`Row`, `Column` and `Grid` take an `animator` (their `animator` is a `ScrollAnimator`: `tween`,
+`stop` and `target`, which both have); it leaves out `duration` and `easing`. Each frame moves the
+content by `speed` times the time since the last frame (its first frame moves 16 ms worth, a frame
+after a stall at most 100 ms worth), and the last step lands on the target itself, so it never
+overshoots and a target on a whole pixel ends on one (a layer is drawn between pixels while it
+moves and on whole pixels once it holds still, as with a tween). A new target while it moves
+(held keys, repeated presses) changes only where it goes: the motion goes on from where it is, at
+the same speed, with no new start and no jump; it turns at once when the target is behind it.
+`glide.speed` can change at any time. Its frame costs no more than a tween's (one subtraction and
+one step per moving property, no easing function). It is its own subpath, so apps that do not
+import it do not ship it (`pnpm size`: `glide`); an app that scrolls only with a glide does not
+need `./animation` at all. A glide and an animator must not move the same property of a node.
+`createGlide` returns `tween(node, to)`, `stop(node, prop?)`, `target(node, prop)`, `speed` and
+`running`; `tween` returns `{ finished, stop() }` like the animator's (`finished` also resolves
+when a later tween takes the motion over).
+
 ### `@js-stack/renderer/virtual`
 
 ```ts
@@ -306,7 +333,7 @@ focus moves (the test moves focus down a 1000-item grid and back with `@vie-stac
 | `reuse(node, i)`                                    | Recycling: the node of an item that left is handed to the next item that comes, kept in the content with its quads (nodes left over stay, off the screen, up to a line more than the margins). Without it, every item is a new node.                                                                                                                                                    |
 | `mounted(i, node)`, `destroy(i, node)`              | An item came (register its focus here), or left (before its node is reused, or after it is removed).                                                                                                                                                                                                                                                                                    |
 | `direction`, `gap`, `padding`, `viewport`, `margin` | `row` (default) or `column`; space between lines; before the first and after the last; the visible length (default the parent's); lines kept beyond the screen on each side (2).                                                                                                                                                                                                        |
-| `align`, `offset`, `animator`, `duration`, `easing` | Where `scrollTo` puts an item: `start` at `offset`, `edge`, `center`; the scroll's animation (250 ms; without an animator it jumps).                                                                                                                                                                                                                                                    |
+| `align`, `offset`, `animator`, `duration`, `easing` | Where `scrollTo` puts an item: `start` at `offset`, `edge`, `center`; the scroll's animation (250 ms; a glide from `./glide` scrolls at a constant speed instead; without an animator it jumps).                                                                                                                                                                                        |
 | `preload`, `preloadItem(i)`                         | Preloading (below).                                                                                                                                                                                                                                                                                                                                                                     |
 
 The list: `content`, `item(i)`, `range()`, `scrollTo(i, animate?)`, `scroll()`, `setCount(n)`,
@@ -586,20 +613,20 @@ import { Column, Grid, Row } from "@js-stack/renderer/solid/nav";
 </Column>;
 ```
 
-| Prop                                                  | What it does                                                                                                                 |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `x`, `y`, `w`, `h`, `clip`                            | The viewport: scrolling keeps the focused item inside `w` (Row) or `h` (Column, Grid).                                       |
-| `gap`, `padding`                                      | Space between items, and before the first and after the last.                                                                |
-| `selected`                                            | The index to select: focuses it when focus is inside, else entering goes to it. Reactive.                                    |
-| `onSelectedChanged`                                   | `(index, child)`: the focused item changed (also on the first entry).                                                        |
-| `scroll`                                              | `start` (the item at `offset` from the start, default), `edge` (only as much as needed), `center`, `none`.                   |
-| `offset`                                              | For `start`. Default: `padding`.                                                                                             |
-| `animator`, `duration`, `easing`                      | Animates scrolling (`@js-stack/renderer/animation`); without an animator it jumps.                                           |
-| `wrap`                                                | Past the last item, the first.                                                                                               |
-| `leave`                                               | Row and Column: an arrow along the list leaves it at its ends. Default: it stops there (a held Right ends on the last card). |
-| `autofocus`, `onAction`, `onWithinChange`, `focusRef` | As on a `view`.                                                                                                              |
-| `count`, `itemSize`, `render`                         | Row and Column: virtual (`@js-stack/renderer/virtual`); also `margin`, `preload`, `preloadItem`.                             |
-| `columns`, `itemWidth`, `itemHeight`                  | Grid: rows of `columns` cells of that size; it scrolls by rows.                                                              |
+| Prop                                                  | What it does                                                                                                                            |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `x`, `y`, `w`, `h`, `clip`                            | The viewport: scrolling keeps the focused item inside `w` (Row) or `h` (Column, Grid).                                                  |
+| `gap`, `padding`                                      | Space between items, and before the first and after the last.                                                                           |
+| `selected`                                            | The index to select: focuses it when focus is inside, else entering goes to it. Reactive.                                               |
+| `onSelectedChanged`                                   | `(index, child)`: the focused item changed (also on the first entry).                                                                   |
+| `scroll`                                              | `start` (the item at `offset` from the start, default), `edge` (only as much as needed), `center`, `none`.                              |
+| `offset`                                              | For `start`. Default: `padding`.                                                                                                        |
+| `animator`, `duration`, `easing`                      | Animates scrolling (`@js-stack/renderer/animation`, or a constant speed with `@js-stack/renderer/glide`); without an animator it jumps. |
+| `wrap`                                                | Past the last item, the first.                                                                                                          |
+| `leave`                                               | Row and Column: an arrow along the list leaves it at its ends. Default: it stops there (a held Right ends on the last card).            |
+| `autofocus`, `onAction`, `onWithinChange`, `focusRef` | As on a `view`.                                                                                                                         |
+| `count`, `itemSize`, `render`                         | Row and Column: virtual (`@js-stack/renderer/virtual`); also `margin`, `preload`, `preloadItem`.                                        |
+| `columns`, `itemWidth`, `itemHeight`                  | Grid: rows of `columns` cells of that size; it scrolls by rows.                                                                         |
 
 Each is a group with `memory: true`, so coming back into it focuses the item it had. In a virtual
 list each item sits in a one-item group whose `order` is its index; `revealFocus` (for

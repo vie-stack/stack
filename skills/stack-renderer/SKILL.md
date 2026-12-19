@@ -178,6 +178,14 @@ create its canvas through `document`.
   on the same property takes its velocity and its last frame time (`make`'s `last`), so a new target
   every frame does not restart its clock. `overshoot: false` stops a spring on its target.
   Both are options of one animation: an animation that does not ask keeps today's motion.
+- `./glide` (`src/glide.ts`, `createGlide(renderer, { speed })`): constant-speed scrolling for the
+  `animator` of a virtual list or `Row`/`Column`/`Grid` (typed `ScrollAnimator`: `tween`, `stop`,
+  `target`). A tween of a property already moving only changes its target and keeps `last` (the
+  time of its last frame), so held keys keep one speed; the step is `speed` times the frame time
+  (16 ms on the first frame, 100 ms at most) and the last step is the target itself (no
+  overshoot; whole-pixel targets end on whole pixels). Keep it its own subpath: neither the root
+  nor `./animation` imports it. Try it with the mixed scene's `?glide[=<ms per item>]` (`bench -- --scene
+mixed --apps viestack,viestack-glide`).
 - The fragment shaders (`FRAGMENTS` in `gl.ts`, after `HEAD`) are the cost on a TV: on the 2020
   Samsung (Mali) a full-screen layer of a plain texture or color costs well under 2 ms, one with
   the rounded-rect distance about 5 ms. They run in `mediump` (texture coordinates `highp`); the
@@ -344,7 +352,7 @@ maxTexture, noUint })`).
 - The owner's rule is no quality loss: no RGB565, no compressed textures, no lower render
   resolution, no lossy resize. A change meant to draw the same picture shows 0 differing pixels
   in `capture --diff` (below) before and after; explain any pixel that differs or drop the change.
-- Opt-in parts stay subpaths: the root never imports `animation`, `virtual`, `stats`, `image-url`, `dynamic-texture`, `backdrop`,
+- Opt-in parts stay subpaths: the root never imports `animation`, `glide`, `virtual`, `stats`, `image-url`, `dynamic-texture`, `backdrop`,
   `resize`, `subpixel` or `solid`,
   and imports `@vie-stack/focus` nowhere but as a type in `solid`. Check with `pnpm size`.
 - Chromium 68 rules apply (no class fields: `declare` and assign in the constructor).
@@ -431,7 +439,7 @@ it.
 
 Pages take `?run` (run the script on load and show the result on screen), `?fps` (a DOM fps box,
 both apps), `?stats` (the renderer's own overlay), `?damage`, `?sized` (posters at their drawn
-size through `./image-url`) and `?virtual=0` (ours), `?focus`
+size through `./image-url`) and `?virtual=0` (ours), `?glide[=<ms>]` (ours, mixed scene: each rail at a constant speed of one item per <ms>, default 90), `?focus`
 (with `?run`: the focus script instead, `runFocus`), `?repeat` (ours: keys through
 `@vie-stack/focus/repeat`).
 
@@ -506,6 +514,28 @@ the page's WebSocket for the DevTools protocol. Sample `__renderer.stats` per
 (with one program swapped or left out) to time the scene's GPU cost: the frame time grows by
 the scene's cost per extra replay. `readPixels` does not wait for the GPU there. Pick a local port nothing else listens on
 (a desktop Chrome with remote debugging often holds 9222/9333).
+
+### The glide test page (`glide.html`)
+
+`src/glide/main.tsx`: seven layouts one under the other (posters, 16:9 cards, banners, circles, a
+200-item virtual rail, a `Grid`, a `Column`), all scrolled through one `ScrollAnimator` that
+hands each tween to the mode picked with the top bar, keys 1 to 5 or the color keys: the
+animator's 250 ms ease, a glide per scrolled node at 1500, 2500 or 4000 px/s, or catch-up (the
+page's own ticker sets each moving glide's `speed` to `CATCH` (2.5, `?catch=`) times the key rate
+times the distance left in steps, at least 1500 px/s). `window.__glide.check()` holds the arrows on
+each layout in each mode (a press, repeats every `repeat` ms after 400 ms) and records how far the
+focused card went out of its layout's visible area, frames it was wholly out, how far behind the
+layout was at the last key, how long it moved after it, blank cards and frame gaps.
+
+```bash
+pnpm --filter example-renderer-bench tmdb download   # once: the movie images
+pnpm --filter example-renderer-bench glide-build     # dist-glide/: static, one classic script for Chrome 53
+pnpm --filter example-renderer-bench glide -- --dist dist-glide --throttle 4 [--repeat 50]
+```
+
+`glide-build` fails when the script does not parse as ES2016 or calls a built-in newer than
+Chrome 53 that it does not know to be guarded (`APIS` in `scripts/glide-build.mjs`); a TV with a
+newer engine runs the same folder. Its numbers on the desktop: the bench README.
 
 ### The virtual grid (`grid.html`)
 

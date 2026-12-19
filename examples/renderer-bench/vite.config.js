@@ -43,7 +43,8 @@ const groups = [
 // BENCH_TV=<page>: the build of one page for the packaged TV app (scripts/tizen.mjs,
 // scripts/webos.mjs). Its files load from file: URLs, where module scripts may be refused: one
 // classic script per page (iife, no chunks), into dist-tv/. BENCH_TARGET lowers the syntax for
-// older engines (chrome53 for webOS 4).
+// older engines (chrome53 for webOS 4) and BENCH_OUT changes its folder: scripts/glide-build.mjs
+// builds glide.html for Chrome 53 engines into dist-glide/.
 const tvPage = process.env.BENCH_TV;
 const classicScripts = {
   name: "classic-scripts",
@@ -91,7 +92,7 @@ export default defineConfig({
   build: {
     target: process.env.BENCH_TARGET || "chrome68",
     manifest: !tvPage,
-    outDir: tvPage ? "dist-tv" : "dist",
+    outDir: tvPage ? process.env.BENCH_OUT || "dist-tv" : "dist",
     emptyOutDir: !tvPage,
     // BENCH_PROFILE=1: readable function names in CPU profiles (sizes are measured without it).
     minify: !process.env.BENCH_PROFILE,
@@ -104,6 +105,7 @@ export default defineConfig({
             solidtv: page("solidtv"),
             lightning: page("lightning"),
             grid: page("grid"),
+            glide: page("glide"),
           },
       output: tvPage ? { format: "iife", codeSplitting: false } : { codeSplitting: { groups } },
     },
