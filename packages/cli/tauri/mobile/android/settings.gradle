@@ -1,0 +1,3 @@
+// Only for opening the plugin alone; the app's Gradle build includes it by path.
+include ':tauri-android'
+project(':tauri-android').projectDir = new File('./.tauri/tauri-api')

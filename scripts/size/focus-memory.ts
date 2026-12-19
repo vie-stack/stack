@@ -1,7 +1,7 @@
 // vs: plain-focus
-// Focus memory across pages (@tv-stack/focus/memory) on top of the plain focus engine.
-import { createFocusEngine, createKeyMap } from "@tv-stack/focus";
-import { createFocusMemory } from "@tv-stack/focus/memory";
+// Focus memory across pages (@vie-stack/focus/memory) on top of the plain focus engine.
+import { createFocusEngine, createKeyMap } from "@vie-stack/focus";
+import { createFocusMemory } from "@vie-stack/focus/memory";
 
 const focus = createFocusEngine();
 const rail = focus.add({ group: { topology: "row", memory: true } });

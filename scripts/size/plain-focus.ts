@@ -1,5 +1,5 @@
 // The focus engine with a rail of items and remote keys: the base for apps that use focus.
-import { createFocusEngine, createKeyMap } from "@tv-stack/focus";
+import { createFocusEngine, createKeyMap } from "@vie-stack/focus";
 
 const focus = createFocusEngine();
 const rail = focus.add({ group: { topology: "row", memory: true } });

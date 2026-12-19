@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { IDBFactory } from "fake-indexeddb";
-import { buildRelease, generateKeys, publishChannel } from "@tv-stack/hot-update/node";
-import { indexedDbStore, type ModuleEnv, type PublicKeyJwk } from "@tv-stack/hot-update";
+import { buildRelease, generateKeys, publishChannel } from "@js-stack/hot-update/node";
+import { indexedDbStore, type ModuleEnv, type PublicKeyJwk } from "@js-stack/hot-update";
 
 /** A temp folder for one test. */
 export function tempDir(): string {

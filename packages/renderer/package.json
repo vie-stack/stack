@@ -1,7 +1,8 @@
 {
-  "name": "@tv-stack/renderer",
+  "name": "@js-stack/renderer",
   "version": "0.0.0",
-  "description": "A TV renderer: a retained node tree drawn with WebGL1 on demand by one shader in as few draw calls as textures and clips allow, with Canvas2D text in an alpha atlas, shelf-packed image atlases under a byte budget, rows and columns, and opt-in animation, virtual lists, an fps overlay and Solid 2 JSX.",
+  "license": "AGPL-3.0-only",
+  "description": "A TV renderer: a retained node tree drawn with WebGL1 on demand by one shader in as few draw calls as textures and clips allow, with Canvas2D text in an alpha atlas, shelf-packed image atlases under a byte budget, rows and columns, and opt-in animation, virtual lists, an fps overlay, live canvas and video textures, resizing, exact places with antialiased edges for video, and Solid 2 JSX.",
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -30,6 +31,22 @@
       "types": "./dist/image-url.d.ts",
       "import": "./dist/image-url.js"
     },
+    "./dynamic-texture": {
+      "types": "./dist/dynamic-texture.d.ts",
+      "import": "./dist/dynamic-texture.js"
+    },
+    "./backdrop": {
+      "types": "./dist/backdrop.d.ts",
+      "import": "./dist/backdrop.js"
+    },
+    "./resize": {
+      "types": "./dist/resize.d.ts",
+      "import": "./dist/resize.js"
+    },
+    "./subpixel": {
+      "types": "./dist/subpixel.d.ts",
+      "import": "./dist/subpixel.js"
+    },
     "./solid": {
       "types": "./dist/solid.d.ts",
       "import": "./dist/solid.js"
@@ -49,20 +66,20 @@
   },
   "devDependencies": {
     "@solidjs/universal": "^2.0.5",
-    "@tv-stack/focus": "workspace:*",
+    "@vie-stack/focus": "workspace:*",
     "@types/node": "^22.0.0",
     "solid-js": "^2.0.5"
   },
   "peerDependencies": {
     "@solidjs/universal": "^2.0.5",
-    "@tv-stack/focus": "workspace:*",
+    "@vie-stack/focus": "workspace:*",
     "solid-js": "^2.0.5"
   },
   "peerDependenciesMeta": {
     "@solidjs/universal": {
       "optional": true
     },
-    "@tv-stack/focus": {
+    "@vie-stack/focus": {
       "optional": true
     },
     "solid-js": {

@@ -1,9 +1,9 @@
-// @tv-stack/renderer/solid: Solid 2 JSX on the renderer (a universal renderer). Compile the app's
-// JSX with Solid's compiler, `generate: "universal"` and `moduleName: "@tv-stack/renderer/solid"`.
-// Import it from "@tv-stack/renderer/solid"; the core never imports it. For TypeScript, set
-// `jsxImportSource: "@tv-stack/renderer/solid"` (the JSX types are in ./solid/jsx-runtime).
+// @js-stack/renderer/solid: Solid 2 JSX on the renderer (a universal renderer). Compile the app's
+// JSX with Solid's compiler, `generate: "universal"` and `moduleName: "@js-stack/renderer/solid"`.
+// Import it from "@js-stack/renderer/solid"; the core never imports it. For TypeScript, set
+// `jsxImportSource: "@js-stack/renderer/solid"` (the JSX types are in ./solid/jsx-runtime).
 import { createRenderer as createUniversal } from "@solidjs/universal";
-import type { ActionHandler, FocusEngine, FocusNode, GroupOptions } from "@tv-stack/focus";
+import type { ActionHandler, FocusEngine, FocusNode, GroupOptions } from "@vie-stack/focus";
 import { Node, type NodeProps } from "./node";
 import type { Renderer } from "./renderer";
 

@@ -1,5 +1,8 @@
 // The scene both apps draw: an OTT home screen of 1920x1080. A hero banner, a top nav, and 6 rails
 // of 20 cards (a 240x360 poster and a title). Sizes are shared so both apps place things alike.
+// The images come from ./images.ts (?images=generated, real or real-local).
+
+import { image } from "./images";
 
 export interface Item {
   id: number;
@@ -15,7 +18,7 @@ export interface Rail {
 export const STAGE = { width: 1920, height: 1080 };
 export const HERO = {
   height: 600,
-  image: "./img/hero.png",
+  image: image("hero", 0),
   title: "The Long Night",
   description:
     "A lighthouse keeper on a remote island finds a radio that picks up voices from the future. To save the mainland she has to decide which of them to believe, before the storm closes the only way back.",
@@ -77,7 +80,7 @@ export const RAILS: Rail[] = TITLES.map((title, r) => ({
     return {
       id,
       title: `${WORDS[(id * 7) % 20]} ${WORDS[(id * 3 + 5) % 20]} ${id + 1}`,
-      image: `./img/poster-${id}.png`,
+      image: image("poster", id),
     };
   }),
 }));

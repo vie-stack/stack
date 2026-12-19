@@ -2,8 +2,8 @@ import { Errored, Loading, createSignal } from "solid-js";
 import { render } from "@solidjs/web";
 import { createMicroHost, type MicroError, type MicroPlugin } from "@js-stack/micro";
 import { MiniApp } from "@js-stack/micro/solid";
-import { createHotUpdate, webCrypto, type HotUpdateStatus, type Launch } from "@tv-stack/hot-update";
-import { jsCrypto } from "@tv-stack/hot-update/js-crypto";
+import { createHotUpdate, webCrypto, type HotUpdateStatus, type Launch } from "@js-stack/hot-update";
+import { jsCrypto } from "@js-stack/hot-update/js-crypto";
 
 // Query parameters of the example page:
 // - ?direct: load hello from its own server (http://localhost:5181) without hot-update.

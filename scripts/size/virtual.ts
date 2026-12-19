@@ -1,8 +1,8 @@
 // vs: plain-renderer
 // A virtual rail (with its animator) on top of the plain renderer.
-import { createRenderer } from "@tv-stack/renderer";
-import { createAnimator } from "@tv-stack/renderer/animation";
-import { createVirtualList } from "@tv-stack/renderer/virtual";
+import { createRenderer } from "@js-stack/renderer";
+import { createAnimator } from "@js-stack/renderer/animation";
+import { createVirtualList } from "@js-stack/renderer/virtual";
 
 const renderer = createRenderer({ target: document.body });
 const card = renderer.createNode({ x: 64, y: 64, w: 240, h: 360, color: 0x202030ff, radius: 12 });

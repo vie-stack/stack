@@ -1,0 +1,7 @@
+/.build
+/.tauri
+/Packages
+/*.xcodeproj
+xcuserdata/
+DerivedData/
+Package.resolved

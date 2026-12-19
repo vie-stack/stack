@@ -6,7 +6,7 @@ import {
   needsStoreUpdate,
   rolloutBucket,
   type AppState,
-} from "@tv-stack/hot-update";
+} from "@js-stack/hot-update";
 
 const state = (over: Partial<AppState> = {}): AppState => ({ ...initialState("tv-1"), ...over });
 const all = () => true;

@@ -1,12 +1,12 @@
-// A grid of 1000 posters (6 per line) driven by D-pad focus with @tv-stack/focus, made two ways:
-// ?mode=virtual (default) with @tv-stack/renderer/virtual (only the lines on the screen and a
+// A grid of 1000 posters (6 per line) driven by D-pad focus with @vie-stack/focus, made two ways:
+// ?mode=virtual (default) with @js-stack/renderer/virtual (only the lines on the screen and a
 // margin exist, nodes are reused), ?mode=all with every card made in one scrolling layer (what an
 // app or an adapter does without a virtual grid). ?count=<n> changes the number of posters.
 // scripts/grid.mjs runs both in headless Chrome and writes results/grid.{json,md}.
-import { createRenderer, type Node } from "@tv-stack/renderer";
-import { createAnimator } from "@tv-stack/renderer/animation";
-import { createVirtualList } from "@tv-stack/renderer/virtual";
-import { createFocusEngine, type FocusNode } from "@tv-stack/focus";
+import { createRenderer, type Node } from "@js-stack/renderer";
+import { createAnimator } from "@js-stack/renderer/animation";
+import { createVirtualList } from "@js-stack/renderer/virtual";
+import { createFocusEngine, type FocusNode } from "@vie-stack/focus";
 import { COLORS, FONT, STAGE } from "../data";
 
 const params = new URLSearchParams(location.search);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { createFocusEngine, type FocusEngine, type FocusNode } from "@tv-stack/focus";
-import { createFocusMemory } from "@tv-stack/focus/memory";
+import { createFocusEngine, type FocusEngine, type FocusNode } from "@vie-stack/focus";
+import { createFocusMemory } from "@vie-stack/focus/memory";
 
 // A page: a column of `rails` rows of `n` items each, items ordered by index.
 function page(f: FocusEngine, rails: number, n: number, made = n) {

@@ -1,7 +1,7 @@
 // vs: plain-focus
-// Held keys and long presses (@tv-stack/focus/repeat) on top of the plain focus engine.
-import { createFocusEngine } from "@tv-stack/focus";
-import { createKeyRepeat } from "@tv-stack/focus/repeat";
+// Held keys and long presses (@vie-stack/focus/repeat) on top of the plain focus engine.
+import { createFocusEngine } from "@vie-stack/focus";
+import { createKeyRepeat } from "@vie-stack/focus/repeat";
 
 const focus = createFocusEngine();
 const rail = focus.add({ group: { topology: "row", memory: true } });

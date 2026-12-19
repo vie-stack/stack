@@ -122,7 +122,7 @@ export interface Batch {
   scissor: Scissor | null;
 }
 
-/** The WebGL resources and calls. */
+/** The WebGL resources and calls. `@js-stack/renderer/subpixel` extends it with its own shaders. */
 export class GLBackend {
   declare gl: WebGLRenderingContext;
   declare canvas: HTMLCanvasElement;
@@ -176,8 +176,11 @@ export class GLBackend {
     this.init();
   }
 
-  /** Makes every GL resource: at start and after a context loss. */
-  init(): void {
+  /**
+   * Makes every GL resource: at start and after a context loss. The attributes of the vertex shader get
+   * the locations 0, 1, … in the order it declares them.
+   */
+  init(source = VERTEX, head = HEAD, fragments = FRAGMENTS): void {
     const gl = this.gl;
     this.uintIndices = this.webgl2 || !!gl.getExtension("OES_element_index_uint");
     const shader = (type: number, src: string) => {
@@ -188,15 +191,15 @@ export class GLBackend {
         throw new Error("Shader: " + gl.getShaderInfoLog(s));
       return s;
     };
-    const vertex = shader(gl.VERTEX_SHADER, VERTEX);
-    const names = ["a_pos", "a_local", "a_size", "a_uv", "a_params", "a_color", "a_border"];
+    const vertex = shader(gl.VERTEX_SHADER, source);
+    const names = source.match(/a_\w+(?=;\n[au])/g)!;
     this.programs = [];
     this.uniforms = [];
     this.seen = [];
-    for (const f of FRAGMENTS) {
+    for (const f of fragments) {
       const p = gl.createProgram()!;
       gl.attachShader(p, vertex);
-      gl.attachShader(p, shader(gl.FRAGMENT_SHADER, HEAD + f));
+      gl.attachShader(p, shader(gl.FRAGMENT_SHADER, head + f));
       // The same attribute locations in every program: the attributes are set once.
       names.forEach((n, i) => gl.bindAttribLocation(p, i, n));
       gl.linkProgram(p);
@@ -242,14 +245,25 @@ export class GLBackend {
     this.bound = null;
   }
 
-  /** A texture of `w` x `h`: RGBA, or one alpha byte per texel (text). Not filled. */
-  createTexture(w: number, h: number, alpha: boolean): WebGLTexture {
+  /**
+   * A texture of `w` x `h`: RGBA, or one alpha byte per texel (text). Not filled. `null` when the GPU
+   * has no memory for it (a TV's GPU holds far less than a desktop's): a texture without storage
+   * draws black, and every upload to it fails without a word.
+   */
+  createTexture(w: number, h: number, alpha: boolean): WebGLTexture | null {
     const gl = this.gl;
+    // Errors left by earlier calls, so the one read below is this texture's (a few at most).
+    for (let i = 0; i < 4 && gl.getError() !== gl.NO_ERROR; i++) {}
     const t = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, t);
     this.bound = t;
     const format = alpha ? gl.ALPHA : gl.RGBA;
     gl.texImage2D(gl.TEXTURE_2D, 0, format, w, h, 0, format, gl.UNSIGNED_BYTE, null);
+    if (gl.getError() === gl.OUT_OF_MEMORY) {
+      gl.deleteTexture(t);
+      this.bound = null;
+      return null;
+    }
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -272,16 +286,44 @@ export class GLBackend {
     this.uploadBytes += bytes;
   }
 
+  /**
+   * Makes the texel ring around the rectangle `x`, `y`, `w`, `h` transparent: an atlas entry's padding
+   * (1 texel), which its upload does not write. Filtering reads it at the entry's edges (a quad at a
+   * fractional place, or drawn smaller), so what a freed picture left there would show as a line.
+   */
+  clearPadding(t: WebGLTexture, x: number, y: number, w: number, h: number, alpha: boolean): void {
+    const gl = this.gl;
+    const f = alpha ? gl.ALPHA : gl.RGBA;
+    // Rows of RGBA, or of one byte each padded to the unpack alignment (4).
+    const z = new Uint8Array(4 * Math.max(w, h) + 8);
+    const strip = (sx: number, sy: number, sw: number, sh: number) =>
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, sx, sy, sw, sh, f, gl.UNSIGNED_BYTE, z);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    this.bound = t;
+    strip(x - 1, y - 1, w + 2, 1);
+    strip(x - 1, y + h, w + 2, 1);
+    strip(x - 1, y, 1, h);
+    strip(x + w, y, 1, h);
+  }
+
   /** Uploads quads `from` to `to` (exclusive) of `data`, growing the buffer to `capacity` quads. */
-  uploadVertices(data: Float32Array, capacity: number, ranges: number[]): void {
+  /**
+   * Uploads the quads: all of them when the buffer's size changes, else the slots in `ranges`. `false`
+   * when the GPU had no memory for a new size: what the buffer holds is then unknown (a TV's driver
+   * may give a store of the new size with nothing in it), so the next call uploads all of it again.
+   */
+  uploadVertices(data: Float32Array, capacity: number, ranges: number[]): boolean {
     const gl = this.gl;
     const bytes = capacity * QUAD_FLOATS * 4;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
     if (bytes !== this.vboBytes) {
-      gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+      if (!this.store(gl.ARRAY_BUFFER, data)) {
+        this.vboBytes = -1;
+        return false;
+      }
       this.vboBytes = bytes;
       this.uploadBytes += bytes;
-      return;
+      return true;
     }
     for (let i = 0; i < ranges.length; i += 2) {
       const a = ranges[i]! * QUAD_FLOATS;
@@ -289,17 +331,32 @@ export class GLBackend {
       gl.bufferSubData(gl.ARRAY_BUFFER, a * 4, data.subarray(a, b));
       this.uploadBytes += (b - a) * 4;
     }
+    return true;
   }
 
-  uploadIndices(indices: Uint16Array | Uint32Array, count: number): void {
+  /** Uploads the draw order's indices; `false` as `uploadVertices` gives it (the next call sends them all again). */
+  uploadIndices(indices: Uint16Array | Uint32Array, count: number): boolean {
     const gl = this.gl;
     const view = indices.subarray(0, count);
     const bytes = indices.byteLength;
     if (bytes !== this.iboBytes) {
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.DYNAMIC_DRAW);
+      if (!this.store(gl.ELEMENT_ARRAY_BUFFER, indices)) {
+        this.iboBytes = -1;
+        return false;
+      }
       this.iboBytes = bytes;
     } else gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, view);
     this.uploadBytes += view.byteLength;
+    return true;
+  }
+
+  // A new store for the bound buffer, with `data` in it; false when the GPU had no memory for it.
+  private store(target: number, data: Float32Array | Uint16Array | Uint32Array): boolean {
+    const gl = this.gl;
+    // Errors left by earlier calls, so the one read below is this store's (a few at most).
+    for (let i = 0; i < 4 && gl.getError() !== gl.NO_ERROR; i++) {}
+    gl.bufferData(target, data, gl.DYNAMIC_DRAW);
+    return gl.getError() !== gl.OUT_OF_MEMORY;
   }
 
   /** Sets the layers' offsets (x, y pairs in canvas pixels, layer 0 first). */
@@ -370,9 +427,14 @@ export class GLBackend {
         gl.disable(gl.SCISSOR_TEST);
         scissorOn = false;
       }
-      gl.drawElements(gl.TRIANGLES, b.count, type, b.start * size);
-      this.drawCalls++;
+      this.drawBatch(b, s, type, size);
     }
+  }
+
+  /** Draws one batch (its program, texture and scissor `s` are set). */
+  drawBatch(b: Batch, _s: Scissor | null, type: number, size: number): void {
+    this.gl.drawElements(this.gl.TRIANGLES, b.count, type, b.start * size);
+    this.drawCalls++;
   }
 }
 

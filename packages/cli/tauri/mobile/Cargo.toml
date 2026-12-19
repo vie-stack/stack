@@ -1,0 +1,15 @@
+[package]
+name = "tauri-plugin-tvs-mobile"
+version = "0.0.0"
+description = "The mobile shell of tvs: safe areas, the status bar in the app's theme color, the orientation, and Android's Back button sent to the page."
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+links = "tauri-plugin-tvs-mobile"
+
+[dependencies]
+tauri = { version = "2" }
+serde_json = "1"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

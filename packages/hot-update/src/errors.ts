@@ -9,7 +9,7 @@
  * - `BAD_FILE`: a file's size or SHA-256 differs from the manifest.
  * - `DOWNLOAD_FAILED`: the manifest or a file could not be fetched.
  * - `NO_CRYPTO`: the engine has no `crypto.subtle` and no fallback was given
- *   (`@tv-stack/hot-update/js-crypto`).
+ *   (`@js-stack/hot-update/js-crypto`).
  * - `STORE_FAILED`: IndexedDB failed (not available, full, or the database is broken).
  * - `LOAD_FAILED`: the files of a version could not be turned into modules (a file is missing, or
  *   the release has a static import cycle).
@@ -27,7 +27,7 @@ export type HotUpdateErrorCode =
   | "LOAD_FAILED"
   | "UNVERIFIED_LOAD";
 
-/** An error of @tv-stack/hot-update. `code` says what failed, `app` which mini app, `cause` the original error. */
+/** An error of @js-stack/hot-update. `code` says what failed, `app` which mini app, `cause` the original error. */
 export class HotUpdateError extends Error {
   // `declare`: set in the constructor, so the build emits no class field helpers.
   /** What failed. */

@@ -1,8 +1,8 @@
 import { createInstance } from "@module-federation/runtime";
 import { describe, expect, it } from "vitest";
 import { createMicroHost } from "@js-stack/micro";
-import { createHotUpdate, type HotUpdateOptions, type HotUpdateStatus } from "@tv-stack/hot-update";
-import { jsCrypto } from "@tv-stack/hot-update/js-crypto";
+import { createHotUpdate, type HotUpdateOptions, type HotUpdateStatus } from "@js-stack/hot-update";
+import { jsCrypto } from "@js-stack/hot-update/js-crypto";
 import { fakeModules, fakeTv, releaseSetup, until } from "./fixtures";
 
 let run = 0;

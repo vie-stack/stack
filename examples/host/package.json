@@ -1,7 +1,8 @@
 {
   "name": "example-host",
   "private": true,
-  "description": "The example host (shell): loads the hello mini app with createMicroHost, renders it with MiniApp, and updates it with @tv-stack/hot-update (a built-in copy, signed releases from a local CDN).",
+  "license": "AGPL-3.0-only",
+  "description": "The example host (shell): loads the hello mini app with createMicroHost, renders it with MiniApp, and updates it with @js-stack/hot-update (a built-in copy, signed releases from a local CDN).",
   "type": "module",
   "scripts": {
     "release": "node scripts/release.mjs",
@@ -13,7 +14,7 @@
   "dependencies": {
     "@js-stack/micro": "workspace:*",
     "@solidjs/web": "^2.0.5",
-    "@tv-stack/hot-update": "workspace:*",
+    "@js-stack/hot-update": "workspace:*",
     "solid-js": "^2.0.5"
   },
   "devDependencies": {

@@ -1,13 +1,13 @@
 ---
 name: stack-hot-update
-description: Work on @tv-stack/hot-update - createHotUpdate (launch choice, pending versions, rollback after a ready timeout or failed starts, markReady, applyNow), the signed channel manifest (ECDSA P-256, seq, rollout, kill switch, minShell and shared compat), loading every file of a release from verified bytes as blob: modules (the links the CLI records), the IndexedDB store, WebCrypto and the JavaScript crypto fallback, the hot-update CLI (keygen, build, publish, verify, csp) and keys, the example releases and CDN, and the Tizen/webOS/Android templates. Use when changing packages/hot-update, examples/host/scripts, or when an update, a rollback or a release build misbehaves.
+description: Work on @js-stack/hot-update - createHotUpdate (launch choice, pending versions, rollback after a ready timeout or failed starts, markReady, applyNow), the signed channel manifest (ECDSA P-256, seq, rollout, kill switch, minShell and shared compat), loading every file of a release from verified bytes as blob: modules (the links the CLI records), the IndexedDB store, WebCrypto and the JavaScript crypto fallback, the hot-update CLI (keygen, build, publish, verify, csp) and keys, the example releases and CDN, and the Tizen/webOS/Android templates. Use when changing packages/hot-update, examples/host/scripts, or when an update, a rollback or a release build misbehaves.
 ---
 
-# @tv-stack/hot-update
+# @js-stack/hot-update
 
 Read `AGENTS.md`, `packages/hot-update/README.md` (the user docs) and the `stack-micro` skill
 first: hot-update is a `MicroPlugin`. The long form of the docs is
-https://tv-stack.github.io/hot-update/; a change to an option, a status, an error code, the
+https://vie-stack.github.io/hot-update/; a change to an option, a status, an error code, the
 CLI, the release format or a limit updates its pages too (the `stack-docs` skill).
 
 ## Where things are
@@ -51,7 +51,7 @@ Rules when changing it:
   `save()` (serialized writes).
 - Errors are `HotUpdateError` with a code from `HotUpdateErrorCode`; a new code goes into the
   README's table and the docs page of statuses and errors (`docs/{en,vi}/hot-update/statuses.md`
-  in `tv-stack/tv-stack.github.io`; see the `stack-docs` skill).
+  in `vie-stack/vie-stack.github.io`; see the `stack-docs` skill).
 - Browser code runs on Chromium 68: no built-in newer than it; `BigInt` only in `js-crypto`.
 
 ## Release format
@@ -75,7 +75,7 @@ pnpm dev                                         # http://localhost:5180 (?chann
 pnpm --filter example-host release               # publish the example releases again
 ```
 
-A browser profile is one TV: clear the site's data (IndexedDB `tv-stack-hot-update`) to start
+A browser profile is one TV: clear the site's data (IndexedDB `js-stack-hot-update`) to start
 over on the built-in copy. The private key of the example is made in `examples/host/.keys/` at
 the first release and never committed.
 

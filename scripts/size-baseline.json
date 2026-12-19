@@ -4,8 +4,8 @@
     "gzip": 1654
   },
   "plain-focus": {
-    "min": 7299,
-    "gzip": 2949
+    "min": 7270,
+    "gzip": 2953
   },
   "plain-host": {
     "min": 4336,
@@ -27,6 +27,10 @@
     "min": 6602,
     "gzip": 3049
   },
+  "plain-native": {
+    "min": 409,
+    "gzip": 286
+  },
   "plain-player-tiktok": {
     "min": 5622,
     "gzip": 2652
@@ -40,12 +44,12 @@
     "gzip": 126
   },
   "plain-renderer": {
-    "min": 44061,
-    "gzip": 16859
+    "min": 55670,
+    "gzip": 20910
   },
   "animation": {
-    "min": 46339,
-    "gzip": 17821
+    "min": 58383,
+    "gzip": 22094
   },
   "api-auth": {
     "min": 4612,
@@ -54,6 +58,18 @@
   "api-solid": {
     "min": 4367,
     "gzip": 1965
+  },
+  "backdrop": {
+    "min": 68433,
+    "gzip": 25699
+  },
+  "dynamic-texture-resize": {
+    "min": 60973,
+    "gzip": 22755
+  },
+  "dynamic-texture": {
+    "min": 60161,
+    "gzip": 22443
   },
   "focus-memory": {
     "min": 7970,
@@ -64,8 +80,8 @@
     "gzip": 3513
   },
   "image-url": {
-    "min": 44168,
-    "gzip": 16894
+    "min": 55781,
+    "gzip": 20953
   },
   "js-crypto": {
     "min": 25797,
@@ -75,28 +91,48 @@
     "min": 10121,
     "gzip": 4289
   },
+  "native-photos": {
+    "min": 2583,
+    "gzip": 1401
+  },
+  "native-pick": {
+    "min": 1480,
+    "gzip": 883
+  },
+  "native-share": {
+    "min": 2303,
+    "gzip": 1286
+  },
   "polyfills": {
     "min": 5231,
     "gzip": 2335
   },
   "renderer-solid-nav": {
-    "min": 63543,
-    "gzip": 24335
+    "min": 75621,
+    "gzip": 28632
   },
   "renderer-solid": {
-    "min": 54402,
-    "gzip": 20724
+    "min": 66013,
+    "gzip": 24813
+  },
+  "resize": {
+    "min": 56477,
+    "gzip": 21210
   },
   "solid": {
     "min": 4621,
     "gzip": 2032
   },
   "stats": {
-    "min": 45073,
-    "gzip": 17296
+    "min": 56678,
+    "gzip": 21341
+  },
+  "subpixel": {
+    "min": 63935,
+    "gzip": 24088
   },
   "virtual": {
-    "min": 49875,
-    "gzip": 19298
+    "min": 61927,
+    "gzip": 23602
   }
 }

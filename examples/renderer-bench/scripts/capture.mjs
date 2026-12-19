@@ -1,4 +1,4 @@
-// Captures the exact pixels of the @tv-stack/renderer page at fixed focus states in headless
+// Captures the exact pixels of the @js-stack/renderer page at fixed focus states in headless
 // Chrome, and compares two captures pixel by pixel: the proof that a change draws the same picture.
 //
 //   pnpm build && pnpm --filter example-renderer-bench build
@@ -130,7 +130,7 @@ for (const q of queries)
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.goto(`http://localhost:${port}/tvstack.html?${q}`);
+    await page.goto(`http://localhost:${port}/viestack.html?${q}`);
     await page.waitForFunction(() => window.__renderer, null, { timeout: 60000 });
     for (const k of state.before) {
       await page.keyboard.press(k);

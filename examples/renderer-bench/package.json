@@ -1,12 +1,13 @@
 {
   "name": "example-renderer-bench",
   "private": true,
-  "description": "The same OTT home screen built twice, with @tv-stack/renderer and with @solidtv/solid on @solidtv/renderer, and a scripted remote-key run that measures both.",
+  "license": "AGPL-3.0-only",
+  "description": "The same OTT home and mixed scenes built on @js-stack/renderer, @solidtv/renderer and @lightningjs/renderer, with scripted remote-key runs that measure all three.",
   "type": "module",
   "scripts": {
-    "images": "node scripts/images.mjs",
-    "dev": "node scripts/images.mjs && vite --port 5190 --host",
-    "build": "node scripts/images.mjs && vite build",
+    "images": "node scripts/mixed-images.mjs",
+    "dev": "node scripts/mixed-images.mjs && vite --port 5190 --host",
+    "build": "node scripts/mixed-images.mjs && vite build",
     "preview": "vite preview --port 5190 --host",
     "bench": "node scripts/bench.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -14,19 +15,24 @@
     "tv-capture": "node scripts/tv-capture.mjs",
     "capture": "node scripts/capture.mjs",
     "focus": "node scripts/focus.mjs",
-    "grid": "node scripts/grid.mjs"
+    "grid": "node scripts/grid.mjs",
+    "tmdb": "node scripts/tmdb.mjs"
   },
   "dependencies": {
+    "@lightningjs/renderer": "3.15.0",
     "@solidjs/universal": "^2.0.5",
     "@solidtv/renderer": "2.1.0",
     "@solidtv/solid": "2.0.0-1",
-    "@tv-stack/focus": "workspace:*",
-    "@tv-stack/renderer": "workspace:*",
+    "@vie-stack/focus": "workspace:*",
+    "@js-stack/renderer": "workspace:*",
     "solid-js": "^2.0.5"
   },
   "devDependencies": {
-    "@solidjs/compiler": "^2.0.4",
     "@js-stack/micro": "workspace:*",
+    "@solidjs/compiler": "^2.0.4",
+    "@tauri-apps/cli": "2.13.1",
+    "@vie-stack/cli": "workspace:*",
+    "@vie-stack/native": "workspace:*",
     "playwright-core": "^1.66.0",
     "prettier": "^3.10.2",
     "vite": "^8.3.4"

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { DIRTY_CHILD, DIRTY_LAYOUT, Node, runLayout } from "@tv-stack/renderer";
+import { DIRTY_CHILD, DIRTY_LAYOUT, Node, runLayout } from "@js-stack/renderer";
 
 const box = (w: number, h: number, more = {}) => new Node({ w, h, ...more });
 // Where the layout put each child (its own x and y are added to it when drawn).
@@ -49,6 +49,48 @@ describe("row and column", () => {
     expect([a.w, b.w]).toEqual([150, 250]);
     expect(a.h).toBe(100);
     expect(xs(row)).toEqual([0, 150, 400]);
+  });
+
+  test("grow starts from the child's own size each pass: it shrinks again when a sibling or the row changes", () => {
+    // A bar: tabs, a spacer that takes the room between, the buttons at the end.
+    const row = new Node({ layout: "row", w: 1000, h: 50, gap: 10 });
+    const tabs = row.insert(box(300, 50));
+    const spacer = row.insert(box(0, 50, { grow: 1 }));
+    const end = row.insert(box(0, 50));
+    runLayout(row);
+    expect(spacer.w).toBe(680);
+    // The end's buttons come in and the tabs' labels get longer: the spacer gives the room back.
+    end.setSize(120, 50);
+    tabs.setSize(400, 50);
+    runLayout(row);
+    expect(spacer.w).toBe(460);
+    expect(end._lx + end.w).toBe(1000);
+    // A narrower row (a smaller stage), then a wider one.
+    row.w = 700;
+    runLayout(row);
+    expect(spacer.w).toBe(160);
+    expect(end._lx + end.w).toBe(700);
+    row.w = 1600;
+    runLayout(row);
+    expect(spacer.w).toBe(1060);
+    expect(end._lx + end.w).toBe(1600);
+    // No room left: back to its own size, not the size it grew to.
+    row.w = 500;
+    runLayout(row);
+    expect(spacer.w).toBe(0);
+    // A size set since is its own: it grows from that one.
+    row.w = 1000;
+    runLayout(row);
+    spacer.w = 50;
+    runLayout(row);
+    expect(spacer.w).toBe(460);
+    row.w = 900;
+    runLayout(row);
+    expect(spacer.w).toBe(360);
+    // No longer growing: its own size again.
+    spacer.grow = 0;
+    runLayout(row);
+    expect(spacer.w).toBe(50);
   });
 
   test("absolute and hidden children are left out", () => {

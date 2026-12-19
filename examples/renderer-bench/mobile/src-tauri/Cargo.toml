@@ -1,0 +1,26 @@
+[package]
+name = "renderer-bench"
+# The app's version is the one of tvs.config.ts, written into tauri.conf.json.
+version = "1.0.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[lib]
+# The app as a library: phones load it, and the desktop binary (src/main.rs) calls it.
+name = "renderer_bench_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+# tauri::generate_context! reads the plugins' settings of tauri.conf.json with it.
+serde_json = "1"
+# tvs: plugins (written by tvs from tvs.config.ts on every build and run)
+tauri-plugin-tvs-mobile = { path = "../../node_modules/@vie-stack/cli/tauri/mobile" }
+tauri-plugin-tvs-photos = { path = "../../node_modules/@vie-stack/native/tauri/photos" }
+tauri-plugin-tvs-share = { path = "../../node_modules/@vie-stack/native/tauri/share" }
+tauri-plugin-tvs-pick = { path = "../../node_modules/@vie-stack/native/tauri/pick" }
+# tvs: end of plugins

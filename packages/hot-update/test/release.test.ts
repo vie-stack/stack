@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createModules, loadOrder, rewrite, type Release } from "@tv-stack/hot-update";
-import { buildRelease, findLinks, main } from "@tv-stack/hot-update/node";
+import { createModules, loadOrder, rewrite, type Release } from "@js-stack/hot-update";
+import { buildRelease, findLinks, main } from "@js-stack/hot-update/node";
 import { fakeDist, fakeModules, tempDir, testKey, writeTree } from "./fixtures";
 
 const ctx = (paths: string[], publicPath?: string) => ({ paths: new Set(paths), publicPath });

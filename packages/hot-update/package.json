@@ -1,6 +1,7 @@
 {
-  "name": "@tv-stack/hot-update",
+  "name": "@js-stack/hot-update",
   "version": "0.0.0",
+  "license": "AGPL-3.0-only",
   "description": "Updates the web part of a TV app (mini apps on @js-stack/micro) without a store release: signed releases from a static CDN, stored in IndexedDB, applied on the next launch, every chunk verified before it runs, rollback when a version does not start.",
   "type": "module",
   "sideEffects": false,

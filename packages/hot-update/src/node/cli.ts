@@ -8,7 +8,7 @@ import { buildRelease, contentSecurityPolicy, loadPrivateKey, publishChannel, wr
 import { createHash } from "node:crypto";
 
 /** The CLI's help text. */
-export const USAGE = `hot-update: build, sign and check releases of a mini app for @tv-stack/hot-update.
+export const USAGE = `hot-update: build, sign and check releases of a mini app for @js-stack/hot-update.
 
   hot-update keygen --out <dir> [--key-id <id>]
       Writes a new ECDSA P-256 key pair: <id>.private.pem (keep it secret, never commit it)

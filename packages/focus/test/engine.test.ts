@@ -6,7 +6,7 @@ import {
   type FocusEngine,
   type FocusNode,
   type Rect,
-} from "@tv-stack/focus";
+} from "@vie-stack/focus";
 
 // A rail of `n` items of 100x100 at y, 10 apart, in a `row` group.
 function rail(f: FocusEngine, y: number, n: number, opts: { memory?: boolean; parent?: FocusNode } = {}) {

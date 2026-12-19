@@ -1,0 +1,16 @@
+[package]
+name = "tauri-plugin-tvs-photos"
+version = "0.0.0"
+description = "Saves images and videos to the photo library (Android, iOS) or to the user's Pictures and Movies folders (desktop), for @vie-stack/native/photos."
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+links = "tauri-plugin-tvs-photos"
+
+[dependencies]
+tauri = { version = "2" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

@@ -1,0 +1,3 @@
+[default]
+description = "What the mobile shell's page script calls: the theme color of the page and the answer to a Back press."
+permissions = ["allow-theme", "allow-back"]

@@ -1,6 +1,7 @@
 {
   "name": "@js-stack/api",
   "version": "0.0.0",
+  "license": "AGPL-3.0-only",
   "description": "HTTP requests for TV apps on fetch: one config object per request, timeouts, cancellation, typed errors, opt-in auth with a shared token refresh, and opt-in Solid hooks on @tanstack/solid-query.",
   "type": "module",
   "sideEffects": false,

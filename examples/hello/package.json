@@ -1,6 +1,7 @@
 {
   "name": "example-hello",
   "private": true,
+  "license": "AGPL-3.0-only",
   "description": "A mini app (Module Federation remote) for the example host: exposes ./entry with defineMiniApp.",
   "type": "module",
   "scripts": {

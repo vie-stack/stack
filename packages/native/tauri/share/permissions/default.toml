@@ -1,0 +1,3 @@
+[default]
+description = "Open the system share sheet, and write the data of shared files to the app's cache first."
+permissions = ["allow-stage", "allow-share"]

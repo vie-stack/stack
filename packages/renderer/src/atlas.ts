@@ -125,6 +125,13 @@ export interface Page<T> {
   readonly bytes: number;
   /** Entries on the page. */
   entries: number;
+  /** Set once its texture is deleted: a quad that still names the page draws no texture. */
+  deleted: boolean;
+  /**
+   * Set once an entry left the page: its places may hold texels of a picture that is gone, padding
+   * included (a new page is all transparent). An entry put there then needs its padding cleared.
+   */
+  reused?: boolean;
 }
 
 /** An image or a text line in the cache. */
@@ -144,11 +151,14 @@ export interface Entry<T> {
   /** The image file's own size (set by the renderer for images). */
   nw?: number;
   nh?: number;
+  /** Set by the renderer while a picture's bands go up: not drawn yet. */
+  loading?: boolean;
 }
 
 /** What the cache needs from the GPU: make and delete textures. */
 export interface TextureBackend<T> {
-  create(width: number, height: number): T;
+  /** A texture, or `null` when the GPU has no memory left for it. */
+  create(width: number, height: number): T | null;
   delete(texture: T): void;
 }
 
@@ -168,6 +178,11 @@ export interface TextureCacheOptions {
   ownPage?: number;
   /** An entry drawn within this many frames is never evicted. Default 2. */
   keepFrames?: number;
+  /**
+   * Frames after the GPU refused a page before the cache asks for one past the budget it set again, up
+   * to `budget`: the memory another user held (a video) may be free by then. Default 120.
+   */
+  retryFrames?: number;
 }
 
 let pageIds = 0;
@@ -187,6 +202,13 @@ export class TextureCache<T> {
   declare evictions: number;
   /** Whether the cache had to go over its budget (everything was recent). */
   declare over: boolean;
+  /** Pages the GPU had no memory for: each one brought the budget down to what the cache held. */
+  declare refused: number;
+  /** The budget it was made with: the one it goes back to (`retryFrames`). */
+  declare limit: number;
+  /** The frame of the last page the GPU refused. */
+  declare refusedAt: number;
+  declare retryFrames: number;
   declare backend: TextureBackend<T>;
   declare pageSize: number;
   declare pageHeight: number;
@@ -203,12 +225,16 @@ export class TextureCache<T> {
     this.pageHeight = options.pageHeight || this.pageSize;
     this.bpp = options.bytesPerPixel || 4;
     this.budget = options.budget === undefined ? Infinity : options.budget;
+    this.limit = this.budget;
+    this.refusedAt = 0;
+    this.retryFrames = options.retryFrames === undefined ? 120 : options.retryFrames;
     this.padding = options.padding === undefined ? 1 : options.padding;
     this.ownPage = options.ownPage || this.pageSize / 2;
     this.keepFrames = options.keepFrames === undefined ? 2 : options.keepFrames;
     this.bytes = 0;
     this.evictions = 0;
     this.over = false;
+    this.refused = 0;
   }
 
   get(key: string): Entry<T> | undefined {
@@ -220,8 +246,21 @@ export class TextureCache<T> {
    * the pixels to `entry.page.texture` at `entry.rect`. With `shortLived`, the entry goes where a
    * page has room, else on its own page, never on a new shared page (one entry that comes and
    * goes would make and delete a whole page each time).
+   * Throws when there is no room (see `tryAdd`).
    */
   add(key: string, w: number, h: number, frame: number, shortLived = false): Entry<T> {
+    const entry = this.tryAdd(key, w, h, frame, shortLived);
+    if (!entry) throw new Error(`No GPU memory for an entry of ${w}x${h}.`);
+    return entry;
+  }
+
+  /**
+   * As `add`, for a backend that may refuse a texture. When the GPU has no memory for a new page, the
+   * budget comes down to what the cache holds and entries not drawn lately make room in the pages it
+   * has; with none to evict, there is no room: `undefined`, and the caller tries again later. A page
+   * without memory is never used: what was put in it would draw black for good.
+   */
+  tryAdd(key: string, w: number, h: number, frame: number, shortLived = false): Entry<T> | undefined {
     const old = this.entries.get(key);
     if (old) this.evict(old);
     const pw = w + 2 * this.padding;
@@ -229,22 +268,49 @@ export class TextureCache<T> {
     let own = w > this.ownPage || h > this.ownPage || ph > this.pageHeight;
     let place = own ? undefined : this.tryPack(pw, ph);
     if (!place && shortLived) own = true;
-    const need = own ? w * h * this.bpp : 0;
     // Make room first when a new page (or an own page) would go past the budget.
     if (!place) {
-      const bytes = own ? need : this.pageSize * this.pageHeight * this.bpp;
+      // A while after the GPU refused a page, the budget it set is tried again, up to the one asked for
+      // (a refusal brings it down again): a budget that only went down would hold fewer and fewer
+      // pictures over a long session, until those of one screen no longer fit.
+      if (this.budget < this.limit && frame - this.refusedAt >= this.retryFrames) this.budget = this.limit;
+      const bytes = own ? w * h * this.bpp : this.pageSize * this.pageHeight * this.bpp;
+      const evictOne = this.evictor(frame, w, h);
       while (this.bytes + bytes > this.budget) {
-        if (!this.evictOne(frame)) break;
+        if (!evictOne()) break;
         if (!own) {
           place = this.tryPack(pw, ph);
           if (place) break;
         }
       }
+      // Once the GPU refused a page, none past the budget it set is asked for again.
+      if (!place && this.refused && this.bytes + bytes > this.budget) {
+        this.over = this.bytes > this.budget;
+        return undefined;
+      }
       if (!place) {
-        const page = own ? this.newPage(w, h, false) : this.newPage(this.pageSize, this.pageHeight, true);
-        const rect = own ? { x: 0, y: 0, w, h } : page.packer!.alloc(pw, ph);
-        if (!rect) throw new Error(`An entry of ${w}x${h} does not fit a page of ${this.pageSize}.`);
-        place = { page, rect };
+        let page = own ? this.newPage(w, h, false) : this.newPage(this.pageSize, this.pageHeight, true);
+        if (!page) {
+          // No GPU memory for it: the budget is what the cache holds now. Room among the pages it has,
+          // or, for an entry of its own page, memory freed by pages emptied, else none.
+          this.refused++;
+          this.refusedAt = frame;
+          this.budget = Math.min(this.budget, this.bytes);
+          while (!place && evictOne()) {
+            if (!own) place = this.tryPack(pw, ph);
+            else if (this.bytes + w * h * this.bpp <= this.budget) page = this.newPage(w, h, false);
+            if (page) break;
+          }
+          if (!place && !page) {
+            this.over = this.bytes > this.budget;
+            return undefined;
+          }
+        }
+        if (!place) {
+          const rect = own ? { x: 0, y: 0, w, h } : page!.packer!.alloc(pw, ph);
+          if (!rect) throw new Error(`An entry of ${w}x${h} does not fit a page of ${this.pageSize}.`);
+          place = { page: page!, rect };
+        }
       }
     }
     this.over = this.bytes > this.budget;
@@ -265,7 +331,9 @@ export class TextureCache<T> {
 
   /** Evicts entries not drawn lately until the cache is within its budget. */
   trim(frame: number): void {
-    while (this.bytes > this.budget && this.evictOne(frame)) {}
+    if (this.bytes <= this.budget) return;
+    const evictOne = this.evictor(frame);
+    while (this.bytes > this.budget && evictOne()) {}
     this.over = this.bytes > this.budget;
   }
 
@@ -276,6 +344,7 @@ export class TextureCache<T> {
     const page = entry.page;
     page.entries--;
     if (page.packer) {
+      page.reused = true;
       const p = this.padding;
       page.packer.free({ x: entry.rect.x - p, y: entry.rect.y - p, w: entry.rect.w + 2 * p, h: entry.rect.h + 2 * p });
     }
@@ -284,12 +353,9 @@ export class TextureCache<T> {
     if (entry.onEvict) entry.onEvict();
   }
 
-  /** Deletes every page and entry (context loss). The `onEvict` callbacks run. */
+  /** Deletes every page and entry (context loss; a page goes with its last entry). The `onEvict` callbacks run. */
   reset(): void {
-    const all: Entry<T>[] = [];
-    this.entries.forEach((e) => all.push(e));
-    for (const e of all) this.evict(e);
-    for (const p of this.pages.slice()) this.deletePage(p);
+    this.entries.forEach((e) => this.evict(e));
   }
 
   private tryPack(w: number, h: number): { page: Page<T>; rect: AtlasRect } | undefined {
@@ -301,27 +367,47 @@ export class TextureCache<T> {
     return undefined;
   }
 
-  // The least recently used entry that was not drawn in the last `keepFrames` frames.
-  private evictOne(frame: number): boolean {
-    let lru: Entry<T> | undefined;
-    this.entries.forEach((e) => {
-      if (e.inList || e.used > frame - this.keepFrames) return;
-      if (!lru || e.used < lru.used) lru = e;
-    });
-    if (!lru) return false;
-    this.evict(lru);
-    return true;
+  // Evicts one entry a call, false when none is left to evict. The order: of the entries not drawn in the
+  // last `keepFrames` frames, those of `h` rows and at least `w` columns first (their space takes the new
+  // entry, so one image goes for one, wherever the others are), each kind least recently used first. The
+  // entries are walked and sorted once, at the first call: making room for one entry that takes many
+  // evictions (a full, fragmented text atlas) is one pass, not one per eviction.
+  private evictor(frame: number, w?: number, h?: number): () => boolean {
+    let list: Entry<T>[] | undefined;
+    let i = 0;
+    return () => {
+      if (!list) {
+        const all: { e: Entry<T>; s: number; n: number }[] = [];
+        this.entries.forEach((e) => {
+          if (e.inList || e.used > frame - this.keepFrames) return;
+          all.push({ e, s: e.used - (e.rect.h === h && e.rect.w >= w! ? 1e9 : 0), n: all.length });
+        });
+        // The insertion order breaks ties: an old engine's sort is not stable.
+        all.sort((a, b) => a.s - b.s || a.n - b.n);
+        list = all.map((a) => a.e);
+      }
+      while (i < list.length) {
+        const e = list[i++]!;
+        if (this.entries.get(e.key) !== e) continue;
+        this.evict(e);
+        return true;
+      }
+      return false;
+    };
   }
 
-  private newPage(w: number, h: number, atlas: boolean): Page<T> {
+  private newPage(w: number, h: number, atlas: boolean): Page<T> | undefined {
+    const texture = this.backend.create(w, h);
+    if (texture === null) return undefined;
     const page: Page<T> = {
       id: ++pageIds,
-      texture: this.backend.create(w, h),
+      texture,
       width: w,
       height: h,
       packer: atlas ? new ShelfPacker(w, h) : undefined,
       bytes: w * h * this.bpp,
       entries: 0,
+      deleted: false,
     };
     this.pages.push(page);
     this.bytes += page.bytes;
@@ -333,6 +419,7 @@ export class TextureCache<T> {
     if (i < 0) return;
     this.pages.splice(i, 1);
     this.bytes -= page.bytes;
+    page.deleted = true;
     this.backend.delete(page.texture);
   }
 }

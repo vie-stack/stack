@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { createFocusEngine, type FocusNode } from "@tv-stack/focus";
-import { Node, type Renderer } from "@tv-stack/renderer";
-import { createAnimator, easings } from "@tv-stack/renderer/animation";
-import { createVirtualList, type VirtualListOptions } from "@tv-stack/renderer/virtual";
+import { createFocusEngine, type FocusNode } from "@vie-stack/focus";
+import { Node, type Renderer } from "@js-stack/renderer";
+import { createAnimator, easings } from "@js-stack/renderer/animation";
+import { createVirtualList, type VirtualListOptions } from "@js-stack/renderer/virtual";
 
 // A grid of 1000 posters, 6 per line, in a 1080 high viewport: lines of 300 + 20.
 const grid = (more: Partial<VirtualListOptions> = {}) => {

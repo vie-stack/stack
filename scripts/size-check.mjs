@@ -1,5 +1,5 @@
-// Bundle-size check for the packages (@js-stack/micro, @tv-stack/hot-update, @js-stack/api,
-// @tv-stack/renderer, @tv-stack/focus, @js-stack/player). Each app in scripts/size is bundled the way an app would
+// Bundle-size check for the packages (@js-stack/micro, @js-stack/hot-update, @js-stack/api,
+// @js-stack/renderer, @vie-stack/focus, @js-stack/player, @vie-stack/native). Each app in scripts/size is bundled the way an app would
 // be (rolldown, minified, the built packages' dist) and gzipped. The Module Federation runtime and
 // solid-js are left out (external): the federation build plugin puts the runtime in every host
 // anyway, and the check is about what the packages add. @tanstack/* is left out too (an app that
@@ -15,6 +15,12 @@
 //   shaka the script loader; the player apps
 //   hold nothing of the other packages, and the other apps nothing of the player. hls.js, Shaka
 //   Player and the IMA SDK load from their URLs at run time: they are in no bundle.
+//   No app holds anything of @vie-stack/nativescript (the Apple TV host, imported only
+//   by an app's nativescript/ project).
+//   plain-native (@vie-stack/native's root: isNativeApp, the errors) holds none of its plugins'
+//   subpaths, and no other plain app holds anything of it.
+//   No app holds anything of @vie-stack/cli (a devDependency: tvs.config.ts and the tvs binary run
+//   in Node, never in the app).
 // - Every other app shows what one subpath costs on top of the plain app its first comment names
 //   (`// vs: plain-remote`), or plain-host.
 // - Every app, plain or not, has a budget: its size in scripts/size-baseline.json plus noise. An
@@ -31,9 +37,11 @@ const baselineFile = fileURLToPath(new URL("./size-baseline.json", import.meta.u
 const write = process.argv.includes("--write");
 // Modules of the opt-in subpaths, in the packages' dist.
 const OPT_IN =
-  /\/(micro\/dist\/(solid|vite|polyfills)|hot-update\/dist\/(js-crypto|node|node\/[\w-]+)|api\/dist\/(auth|solid)|renderer\/dist\/(animation|virtual|stats|image-url|solid|solid\/jsx-runtime|solid\/nav)|focus\/dist\/(repeat|memory))\.js$/;
+  /\/(micro\/dist\/(solid|vite|polyfills)|hot-update\/dist\/(js-crypto|node|node\/[\w-]+)|api\/dist\/(auth|solid)|renderer\/dist\/(animation|virtual|stats|image-url|dynamic-texture|backdrop|resize|subpixel|solid|solid\/jsx-runtime|solid\/nav)|focus\/dist\/(repeat|memory)|native\/dist\/(photos|share|pick))\.js$/;
 // Modules of the host side, which a mini app's entry must not pull in.
 const HOST_SIDE = /\/(micro\/dist\/(host|compat|errors|index)|hot-update\/dist\/[\w/-]+)\.js$/;
+// Modules of @vie-stack/nativescript, the Apple TV host, which no size app (no web app) may hold.
+const NATIVESCRIPT = /\/nativescript\/dist\//;
 // Growth of a plain app that still counts as noise: 1% of its baseline, at least 8 bytes.
 const NOISE = 0.01;
 const EXTERNAL = /^(solid-js|@solidjs|@module-federation|@tanstack)(\/|$)/;
@@ -78,6 +86,12 @@ for (const file of apps) {
   results[name] = r;
   if (!r.modules.some((m) => /\/packages\/[\w-]+\/dist\//.test(m)))
     errors.push(`${name} contains no module of a package's dist: are the packages built?`);
+  // @vie-stack/nativescript is for an app's nativescript/ project only: nothing of it in a web app.
+  const host = r.modules.filter((m) => NATIVESCRIPT.test(m));
+  if (host.length) errors.push(`${name} contains @vie-stack/nativescript:\n    ${host.join("\n    ")}`);
+  const cli = r.modules.filter((m) => /\/cli\/dist\//.test(m));
+  if (cli.length)
+    errors.push(`${name} contains @vie-stack/cli, which must never ship in an app:\n    ${cli.join("\n    ")}`);
   if (name.startsWith("plain-")) {
     const leaked = r.modules.filter(
       (m) =>
@@ -89,6 +103,7 @@ for (const file of apps) {
         (name === "plain-renderer" && /\/focus\/dist\//.test(m)) ||
         (name === "plain-focus" && /\/renderer\/dist\//.test(m)) ||
         (name.startsWith("plain-player-") && playerLeak(name.slice("plain-player-".length), m)) ||
+        (name !== "plain-native" && /\/native\/dist\//.test(m)) ||
         (name.startsWith("plain-player") !== /\/player\/dist\//.test(m) && /\/packages\/[\w-]+\/dist\//.test(m)),
     );
     if (leaked.length) errors.push(`${name} contains modules it does not import:\n    ${leaked.join("\n    ")}`);

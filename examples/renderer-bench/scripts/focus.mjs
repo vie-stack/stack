@@ -7,7 +7,7 @@
 // Each run opens the page in a fresh browser context with the CPU throttled
 // (Emulation.setCPUThrottlingRate), waits until the first screen's images are uploaded, then runs
 // the focus script: taps 400 ms apart, then held keys at the repeat rate. Pages: ours, ours with
-// ?repeat (@tv-stack/focus/repeat), @solidtv. Writes results/focus.{json,md} (with --tv:
+// ?repeat (@vie-stack/focus/repeat), @solidtv. Writes results/focus.{json,md} (with --tv:
 // results/focus-tv.md, from the TV's results that `tizen -- <TV_IP> --focus` collected).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -19,9 +19,10 @@ const arg = (name, fallback) => {
   return i > 0 ? process.argv[i + 1] : fallback;
 };
 const PAGES = [
-  { id: "tvstack-focus", name: "@tv-stack/focus", path: "tvstack.html?run&focus" },
-  { id: "tvstack-repeat-focus", name: "@tv-stack/focus + ./repeat", path: "tvstack.html?run&focus&repeat" },
+  { id: "viestack-focus", name: "@vie-stack/focus", path: "viestack.html?run&focus" },
+  { id: "viestack-repeat-focus", name: "@vie-stack/focus + ./repeat", path: "viestack.html?run&focus&repeat" },
   { id: "solidtv-focus", name: "@solidtv/solid", path: "solidtv.html?run&focus" },
+  { id: "lightning-focus", name: "@lightningjs/renderer", path: "lightning.html?run&focus" },
 ];
 
 const median = (xs) => {

@@ -32,7 +32,7 @@ export interface HotStore {
 
 /** Options of {@link indexedDbStore}. */
 export interface IndexedDbStoreOptions {
-  /** The database name. Default `"tv-stack-hot-update"`. */
+  /** The database name. Default `"js-stack-hot-update"`. */
   name?: string;
   /** The IndexedDB factory. Default: the page's `indexedDB`. */
   indexedDB?: IDBFactory;
@@ -48,7 +48,7 @@ const FILES = "files";
  * and works in packaged Tizen apps (`file:` pages cannot register service workers).
  */
 export function indexedDbStore(options: IndexedDbStoreOptions = {}): HotStore {
-  const name = options.name || "tv-stack-hot-update";
+  const name = options.name || "js-stack-hot-update";
   let db: Promise<IDBDatabase> | undefined;
 
   function open(): Promise<IDBDatabase> {

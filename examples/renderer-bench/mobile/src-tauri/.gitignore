@@ -1,0 +1,4 @@
+# Cargo's output, the schemas the Tauri build writes, and the Android and Xcode projects tvs
+# makes with the Tauri CLI on the first mobile build.
+/target/
+/gen/

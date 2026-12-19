@@ -1,0 +1,38 @@
+{
+  "name": "@vie-stack/cli",
+  "version": "0.0.0",
+  "license": "AGPL-3.0-only",
+  "description": "tvs, the one CLI to build, package, install and run vie-stack apps on Samsung Tizen, LG webOS and Apple TV: a typed tvs.config.ts, signed .wgt and .ipk packages, devices and a doctor for the SDK tools. A devDependency: nothing of it ships in the app.",
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "bin",
+    "tauri"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "tvs": "./bin/tvs.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "import": "./dist/node.js"
+    }
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "rolldown -c rolldown.config.js && tsc -p tsconfig.build.json --emitDeclarationOnly",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0"
+  }
+}

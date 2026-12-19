@@ -5,7 +5,7 @@ import { LEGACY_POLYFILLS } from "@js-stack/micro/polyfills";
 const page = (name) => fileURLToPath(new URL(`./${name}.html`, import.meta.url));
 
 // Solid JSX in universal mode, for the runtime of each app: src/solidtv (and @solidtv/solid's own
-// .jsx files) on @solidtv/solid, the rest on @tv-stack/renderer/solid.
+// .jsx files) on @solidtv/solid, the rest on @js-stack/renderer/solid.
 const universalJsx = {
   name: "solid-universal-jsx",
   enforce: "pre",
@@ -15,7 +15,7 @@ const universalJsx = {
       const { transformAsync } = await import("@solidjs/compiler");
       const moduleName = /\/src\/solidtv\/|\/@solidtv\/solid\//.test(id)
         ? "@solidtv/solid"
-        : "@tv-stack/renderer/solid";
+        : "@js-stack/renderer/solid";
       const out = await transformAsync(code, { filename: id, moduleName, generate: "universal", sourceMap: true });
       return { code: out.code, map: out.map };
     },
@@ -31,11 +31,13 @@ const polyfills = {
 // Each renderer and its framework in a chunk of its own, so a CPU profile (scripts/bench.mjs)
 // tells where the time goes. The sizes of each app add up its chunks.
 const groups = [
-  { name: "solid", test: /[\\/](solid-js|@solidjs)[\\/]/, priority: 5 },
-  { name: "tvstack-renderer", test: /packages[\\/]renderer[\\/]dist[\\/]/, priority: 4 },
-  { name: "tvstack-focus", test: /packages[\\/]focus[\\/]dist[\\/]/, priority: 3 },
-  { name: "solidtv-renderer", test: /@solidtv[\\/]renderer/, priority: 2 },
-  { name: "solidtv-solid", test: /@solidtv[\\/]solid/, priority: 1 },
+  { name: "helpers", test: /defineProperty|toPropertyKey|toPrimitive|@babel[\\/]runtime|@oxc-project/, priority: 7 },
+  { name: "solid", test: /[\\/]node_modules[\\/](solid-js|@solidjs)[\\/]/, priority: 6 },
+  { name: "viestack-renderer", test: /packages[\\/]renderer[\\/]dist[\\/]/, priority: 5 },
+  { name: "viestack-focus", test: /packages[\\/]focus[\\/]dist[\\/]/, priority: 4 },
+  { name: "solidtv-renderer", test: /@solidtv[\\/]renderer/, priority: 3 },
+  { name: "solidtv-solid", test: /@solidtv[\\/]solid/, priority: 2 },
+  { name: "lightning-renderer", test: /@lightningjs[\\/]renderer/, priority: 1 },
 ];
 
 // BENCH_TIZEN=<page>: the build of one page for the packaged Tizen app (scripts/tizen.mjs). Its
@@ -69,7 +71,13 @@ export default defineConfig({
     rolldownOptions: {
       input: tizen
         ? { [tizen]: page(tizen) }
-        : { index: page("index"), tvstack: page("tvstack"), solidtv: page("solidtv"), grid: page("grid") },
+        : {
+            index: page("index"),
+            viestack: page("viestack"),
+            solidtv: page("solidtv"),
+            lightning: page("lightning"),
+            grid: page("grid"),
+          },
       output: tizen ? { format: "iife", codeSplitting: false } : { codeSplitting: { groups } },
     },
   },

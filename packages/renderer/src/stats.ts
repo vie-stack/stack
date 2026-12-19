@@ -1,5 +1,5 @@
-// @tv-stack/renderer/stats: an on-screen overlay of frame rate, frame time, draw calls and texture
-// memory, for checking a build on a real TV. Import it from "@tv-stack/renderer/stats".
+// @js-stack/renderer/stats: an on-screen overlay of frame rate, frame time, draw calls and texture
+// memory, for checking a build on a real TV. Import it from "@js-stack/renderer/stats".
 import { Node } from "./node";
 import type { Renderer, RendererStats } from "./renderer";
 

@@ -1,0 +1,164 @@
+# @vie-stack/native
+
+**Docs: https://vie-stack.github.io/cli/mobile#plugins** (English) and
+https://vie-stack.github.io/vi/cli/mobile#plugins (Vietnamese).
+
+Native features for the desktop and phone apps that [`tvs`](../cli/README.md) builds with Tauri 2:
+
+- **Save to the photo library** (`@vie-stack/native/photos`): an image or a video into Android's
+  media store, the iOS Photos library, or the user's Pictures or Movies folder on a desktop.
+- **The share sheet** (`@vie-stack/native/share`): text, an address and files through Android's
+  chooser or iOS's activity sheet.
+- **Pick files and media** (`@vie-stack/native/pick`): the system's document picker and photo
+  picker on phones (no permission needed), an open dialog on desktops.
+
+Each feature is **opt in twice**: a subpath the page imports, and a Rust plugin (with its Kotlin
+and Swift code) that `tvs` builds into the app only when `tvs.config.ts` lists it in `plugins`. An
+app that uses none has no code of it, in the page or in the app. The root entry holds only
+`isNativeApp` and the errors.
+
+| Import                     | Size (min+gzip, with the root) |
+| -------------------------- | ------------------------------ |
+| `@vie-stack/native`        | about 0.3 KB                   |
+| `@vie-stack/native/photos` | about 1.4 KB                   |
+| `@vie-stack/native/share`  | about 1.3 KB                   |
+| `@vie-stack/native/pick`   | about 0.9 KB                   |
+
+`pnpm size` in this repository measures these numbers (`plain-native`, `native-photos`,
+`native-share`, `native-pick`).
+
+## Install
+
+```bash
+pnpm add @vie-stack/native
+```
+
+```ts
+// tvs.config.ts
+export default defineConfig({
+  // ...
+  plugins: ["photos", "share", "pick"],
+});
+```
+
+`tvs build` and `tvs run` (desktop, `android`, `ios`) then add the plugins to the Tauri project:
+their lines in `src-tauri/Cargo.toml`, `src-tauri/src/plugins.rs` and their permissions in
+`src-tauri/capabilities/tvs.json`. The crates come from this package's `tauri/` folder in the app's
+`node_modules`. On iOS, `photos` adds the text of the permission prompt to `Info.plist`
+(`ios.photoLibraryUsage`).
+
+## Usage
+
+```ts
+import { isNativeApp, isNativeError } from "@vie-stack/native";
+import { saveToPhotos } from "@vie-stack/native/photos";
+import { share } from "@vie-stack/native/share";
+import { pickMedia, pickedUrl } from "@vie-stack/native/pick";
+
+if (isNativeApp()) {
+  // A canvas picture into the library (Android: Pictures/Shots).
+  canvas.toBlob((blob) => blob && saveToPhotos(blob, { album: "Shots" }));
+
+  // A video from the app's server (same origin, or CORS).
+  await saveToPhotos("https://cdn.example.com/clip.mp4", { kind: "video" });
+
+  // The share sheet with a file.
+  await share({ title: "Report", text: "This week", files: [{ data: pdfBlob, name: "report.pdf" }] });
+
+  // A photo the user picks, shown in an <img>.
+  const [photo] = await pickMedia({ kind: "image" });
+  if (photo) img.src = await pickedUrl(photo);
+}
+```
+
+Outside an app `tvs` built (a browser, a TV), `isNativeApp()` is `false` and every call rejects
+with `NOT_NATIVE`: check it first, or offer something else there.
+
+### `@vie-stack/native/photos`
+
+`saveToPhotos(source, options?)` saves an image or a video and resolves with where it went
+(`{ uri }` on Android and iOS, `{ path }` on a desktop).
+
+| `source`                                   | What it is                                              |
+| ------------------------------------------ | ------------------------------------------------------- |
+| `Blob`, `File`, `ArrayBuffer`, typed array | The data.                                               |
+| `{ path }`                                 | A file of the app, such as a picked one.                |
+| a URL string                               | An address the page may `fetch` (same origin, or CORS). |
+
+| Option  | Default                               | What it is                                                                                      |
+| ------- | ------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `kind`  | from the type or the file name        | `"image"` or `"video"`.                                                                         |
+| `name`  | the `File`'s name, else `image.<ext>` | The file name the library shows.                                                                |
+| `album` |                                       | Android: a folder under Pictures or Movies. Desktop: a folder in Pictures or Movies. iOS: none. |
+
+Android 10 and later need no permission; Android 9 and older ask for storage. iOS asks once for
+adding to the library (`DENIED` when refused).
+
+### `@vie-stack/native/share`
+
+`share({ title?, text?, url?, files? })` opens the share sheet and resolves when it closes (iOS
+says whether the user shared: `{ completed, activity }`). A file is `{ data, name?, type? }` (written
+to the app's cache first) or `{ path, type? }`. Desktops have no share sheet: it rejects with
+`UNSUPPORTED` there.
+
+### `@vie-stack/native/pick`
+
+| Function                           | What it does                                                                                                                                                                   |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pickFiles({ multiple?, types? })` | The document picker (any file). `types`: MIME types (`"application/pdf"`, `"image/*"`) or extensions (`".csv"`).                                                               |
+| `pickMedia({ kind?, multiple? })`  | The photo picker: `kind` `"image"`, `"video"` or `"any"`. Android 13 and later (and older ones with the Play system update) show the photo picker; others the document picker. |
+| `readPicked(file)`                 | The bytes of a picked file, as a `Uint8Array`.                                                                                                                                 |
+| `pickedUrl(file)`                  | A `blob:` URL of it for an `<img>` or a `<video>` (revoke it when done).                                                                                                       |
+| `clearPicked()`                    | Deletes the copies.                                                                                                                                                            |
+
+Each pick resolves with `{ path, name, type, size }` for each file, a copy in the app's cache
+(`tvs-pick/`), or `[]` when the user cancels. `readPicked` reads only those copies. A picked file's
+`{ path }` goes to `saveToPhotos` and `share` as it is.
+
+## Errors
+
+`NativeError` with a `code` (`isNativeError(error, code?)`):
+
+| Code           | When                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------- |
+| `NOT_NATIVE`   | The page does not run in an app `tvs` built.                                                |
+| `NOT_INCLUDED` | The app was built without the plugin: add it to `plugins` in tvs.config.ts and build again. |
+| `UNSUPPORTED`  | This platform has no such feature (the share sheet on a desktop).                           |
+| `DENIED`       | The user or the system refused a permission (the photo library).                            |
+| `BAD_INPUT`    | A wrong argument: no data, a file that is not the app's.                                    |
+| `FAILED`       | The system call failed; the message says what it reported.                                  |
+| `CANCELLED`    | Reserved: pickers resolve with `[]` when the user cancels.                                  |
+
+## Platforms
+
+| Feature  | Android                               | iOS                       | macOS, Windows, Linux                |
+| -------- | ------------------------------------- | ------------------------- | ------------------------------------ |
+| `photos` | media store (Pictures, Movies)        | Photos library (add only) | the user's Pictures or Movies folder |
+| `share`  | the chooser (files by a FileProvider) | the activity sheet        | no (`UNSUPPORTED`)                   |
+| `pick`   | document picker, photo picker         | Files, Photos pickers     | the open dialog (Linux: the portal)  |
+
+## Tested on
+
+- Unit tests (Vitest) of the JavaScript side on a stand-in of Tauri's IPC: what each call sends
+  (bytes and headers, JSON), the errors, the picked files read back.
+- An Android 12 emulator (Apple Silicon) in the renderer bench's phone app: an image saved to
+  Pictures/Renderer Bench, the share sheet with a file and a text, the document picker, the copy
+  read back and cleared.
+- The desktop crates are type-checked on macOS (`cargo check`). CI compiles the Android and iOS
+  sides in the bench's phone builds.
+- Not tested by hand: the iOS plugins, the Android photo picker of Android 13 and later, a
+  physical phone, Windows and Linux.
+
+## Limits
+
+- On Android the webview sends data to the app as JSON (a list of numbers), so a large video
+  passed as a `Blob` is slow: save a file the app has (`{ path }`) for those.
+- No reading of the photo library, only adding to it; no camera; no file saving outside the
+  library.
+- The share sheet's result on Android is only that it closed.
+
+## License
+
+Dual licensed: [AGPL-3.0-only](LICENSE) for everyone, or a commercial license for those who cannot
+meet the AGPL-3.0's terms (for example in a closed-source app or service). See
+[COMMERCIAL-LICENSE.md](https://github.com/vie-stack/stack/blob/main/COMMERCIAL-LICENSE.md).

@@ -33,7 +33,7 @@ export async function verifyManifest(text: string, options: VerifyOptions): Prom
     throw new HotUpdateError(
       "BAD_MANIFEST",
       `The manifest of mini app "${app}" has format ${JSON.stringify(got)}; this client reads "${MANIFEST_FORMAT}". ` +
-        `Build it with the CLI of the same @tv-stack/hot-update version.`,
+        `Build it with the CLI of the same @js-stack/hot-update version.`,
       app,
     );
   }

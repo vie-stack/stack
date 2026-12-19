@@ -16,6 +16,14 @@
       canvas {
         display: block;
       }
+      /* A screen smaller than the 1920x1080 stage (a phone, a desktop window) shows all of it, scaled
+         down; a 1920x1080 TV is unchanged. */
+      @media (max-width: 1919px), (max-height: 1079px) {
+        canvas {
+          width: min(100vw, 177.78vh) !important;
+          height: auto !important;
+        }
+      }
     </style>
   </head>
   <body>

@@ -1,6 +1,7 @@
 {
   "name": "@js-stack/micro",
   "version": "0.0.0",
+  "license": "AGPL-3.0-only",
   "description": "Micro-frontends on Module Federation for any JavaScript app: a host loads mini apps (remotes) by name and manifest URL, checks their shared dependencies, mounts them, falls back when one fails, and passes the federation runtime's hooks to plugins. A Vite preset builds the host and mini apps, with an opt-in preset for TVs and old engines.",
   "type": "module",
   "sideEffects": false,

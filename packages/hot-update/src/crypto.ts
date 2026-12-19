@@ -3,7 +3,7 @@ import type { PublicKeyJwk } from "./types";
 /**
  * The two operations hot-update needs: SHA-256 of a file, and an ECDSA P-256 (SHA-256) signature
  * check. {@link webCrypto} uses the engine's `crypto.subtle`; `jsCrypto` from
- * `@tv-stack/hot-update/js-crypto` does it in JavaScript, for engines or pages without it.
+ * `@js-stack/hot-update/js-crypto` does it in JavaScript, for engines or pages without it.
  */
 export interface HotCrypto {
   /** A name for logs (`"webcrypto"`, `"js"`). */

@@ -8,7 +8,7 @@ import {
   layoutText,
   toRgba,
   type NodeOwner,
-} from "@tv-stack/renderer";
+} from "@js-stack/renderer";
 
 function owner() {
   const log = { frames: 0, display: 0, detached: [] as number[] };
@@ -103,6 +103,16 @@ describe("text layout", () => {
     expect([t.width, t.height, t.lineHeight]).toEqual([110, 24, 24]);
   });
 
+  test("a line that fits is measured once, not once per word", () => {
+    const seen: string[] = [];
+    const counting = (text: string) => (seen.push(text), measure(text));
+    layoutText("The Lord of the Rings", style, counting);
+    expect(new Set(seen)).toEqual(new Set(["The Lord of the Rings"]));
+    seen.length = 0;
+    layoutText("aaa bbb\nccc", { ...style, maxWidth: 75 }, counting);
+    expect(new Set(seen)).toEqual(new Set(["aaa bbb", "ccc"]));
+  });
+
   test("wraps at spaces and keeps new lines", () => {
     const t = layoutText("aaa bbb ccc\nddd", { ...style, maxWidth: 75 }, measure);
     expect(t.lines.map((l) => l.text)).toEqual(["aaa bbb", "ccc", "ddd"]);
@@ -113,6 +123,19 @@ describe("text layout", () => {
     const t = layoutText("aaa bbb ccc ddd", { ...style, maxWidth: 75, maxLines: 1 }, measure);
     expect(t.lines.map((l) => l.text)).toEqual(["aaa bb…"]);
     expect(t.lines[0]!.width).toBeLessThanOrEqual(75);
+  });
+
+  test("the baseline puts the cap height in the middle of each line", () => {
+    const t = layoutText("Play", { ...style, lineHeight: 40 }, measure, () => 14);
+    expect([t.baseline, t.capHeight]).toEqual([27, 14]);
+    // The capitals run from 13 to 27: 13 above them, 13 below.
+    expect(t.baseline - t.capHeight).toBe(40 - t.baseline);
+  });
+
+  test("without the font's cap height, caps are 0.7 of the size", () => {
+    const t = layoutText("Play", { ...style, lineHeight: 40 }, measure);
+    expect(t.capHeight).toBe(14);
+    expect(t.baseline).toBe(27);
   });
 
   test("alignment offsets each line in the width", () => {

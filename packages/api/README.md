@@ -1,6 +1,6 @@
 # @js-stack/api
 
-**Docs: https://tv-stack.github.io/api/** (English) and https://tv-stack.github.io/vi/api/
+**Docs: https://vie-stack.github.io/api/** (English) and https://vie-stack.github.io/vi/api/
 (Vietnamese): this README in long form, one page per topic.
 
 A small HTTP client on `fetch` for any JavaScript project: browsers (TV engines from Chromium 68
@@ -48,7 +48,7 @@ pulls them in.
 
 ## Requests: `fetchApi`
 
-On the docs site: https://tv-stack.github.io/api/requests
+On the docs site: https://vie-stack.github.io/api/requests
 
 `fetchApi(config, options?)` sends one request with the global `fetch` and resolves with the body,
 read as JSON by default.
@@ -146,7 +146,7 @@ A signal that is already aborted rejects at once, and `fetch` is not called.
 
 ## Clients: `createApiClient`
 
-On the docs site: https://tv-stack.github.io/api/clients
+On the docs site: https://vie-stack.github.io/api/clients
 
 A client is `fetchApi` with options applied to every call. A call's own options override them; the
 `headers` of both are merged, the call's winning.
@@ -180,7 +180,7 @@ const api = createApiClient({
 
 ## Errors: `ApiError`
 
-On the docs site: https://tv-stack.github.io/api/errors
+On the docs site: https://vie-stack.github.io/api/errors
 
 Every failed request rejects with an `ApiError`:
 
@@ -226,7 +226,7 @@ try {
 
 ## Auth: `@js-stack/api/auth`
 
-On the docs site: https://tv-stack.github.io/api/auth
+On the docs site: https://vie-stack.github.io/api/auth
 
 `createAuth(options)` makes the `auth` of a client. Your app keeps the tokens where it wants
 (memory, `localStorage`, a secure store); auth only asks for them.
@@ -316,7 +316,7 @@ Any object with a `run(send)` method can be a client's `auth` (the `ApiAuth` typ
 
 ## Solid: `@js-stack/api/solid`
 
-On the docs site: https://tv-stack.github.io/api/solid
+On the docs site: https://vie-stack.github.io/api/solid
 
 Hooks on `@tanstack/solid-query` 6 (the version for Solid 2). Put a `QueryClientProvider` above
 them, or pass `queryClient`.
@@ -443,3 +443,9 @@ old engines builds them with its own target (`microFederation({ preset: "tv" })`
 - With `responseType: "raw"`, the timeout and the signal stop applying once the response has come.
 - The `body` type of an `ApiError` (`ApiError<B>`) is not checked at run time.
 - `@tanstack/solid-query` 6 is a release candidate today; the peer range follows it.
+
+## License
+
+Dual licensed: [AGPL-3.0-only](LICENSE) for everyone, or a commercial license for those who cannot
+meet the AGPL-3.0's terms (for example in a closed-source app or service). See
+[COMMERCIAL-LICENSE.md](https://github.com/vie-stack/stack/blob/main/COMMERCIAL-LICENSE.md).

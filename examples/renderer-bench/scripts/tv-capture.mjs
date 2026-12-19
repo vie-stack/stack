@@ -8,7 +8,7 @@
 // local port (--port, default 9471), and over the DevTools protocol opens each page, presses the
 // keys of a state, waits for the images, presses the state's last key and reads the canvas back
 // right after the next frame's draw calls (toDataURL in a microtask after drawElements, before
-// the browser shows the frame). Options: --apps tvstack,solidtv (default both), --suffix <s>
+// the browser shows the frame). Options: --apps viestack,solidtv (default both), --suffix <s>
 // (results/tv-<app>-<state>-<s>.png, for a capture of another build). SDB as in tizen.mjs.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -20,7 +20,7 @@ const args = process.argv.slice(2).filter((a) => a !== "--");
 const tvIp = args.find((a) => /^\d+\.\d+\.\d+\.\d+$/.test(a));
 const opt = (name, fallback) => (args.indexOf(`--${name}`) >= 0 ? args[args.indexOf(`--${name}`) + 1] : fallback);
 const port = Number(opt("port", "9471"));
-const apps = opt("apps", "tvstack,solidtv").split(",");
+const apps = opt("apps", "viestack,solidtv").split(",");
 const suffix = opt("suffix", "") ? "-" + opt("suffix") : "";
 if (!tvIp) {
   console.error(

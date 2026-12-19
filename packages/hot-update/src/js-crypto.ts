@@ -1,5 +1,5 @@
 // The JavaScript crypto fallback, for engines or pages without crypto.subtle:
-// import { jsCrypto } from "@tv-stack/hot-update/js-crypto". Needs BigInt (Chromium 67 and newer).
+// import { jsCrypto } from "@js-stack/hot-update/js-crypto". Needs BigInt (Chromium 67 and newer).
 import type { HotCrypto } from "./crypto";
 import { fromBase64Url, toHex } from "./crypto";
 import type { PublicKeyJwk } from "./types";

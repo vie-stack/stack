@@ -1,7 +1,7 @@
 import type { RemoteShared } from "@js-stack/micro";
 
 /** The `format` of a signed channel manifest this version of the package reads. */
-export const MANIFEST_FORMAT = "tv-stack-hot-update/1";
+export const MANIFEST_FORMAT = "js-stack-hot-update/1";
 
 /**
  * A place in a JavaScript or CSS file that points at another file, found by the CLI when it

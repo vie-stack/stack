@@ -1,10 +1,10 @@
-# @tv-stack/focus
+# @vie-stack/focus
 
 A focus engine for TV apps, in plain TypeScript: no DOM, no timers, no renderer. It keeps a tree
 of **groups** and **items**, the focused item, and moves focus with the remote's arrows. Every
 move says which rule decided it, so a wrong move can be explained from a log line.
 
-It works with any view layer: `@tv-stack/renderer/solid` uses it (the `focusable` and
+It works with any view layer: `@js-stack/renderer/solid` uses it (the `focusable` and
 `focusGroup` props), and a DOM app can use it with `rect` functions that read the elements.
 
 **Status: step 0 (a spike).** Not published yet.
@@ -12,13 +12,13 @@ It works with any view layer: `@tv-stack/renderer/solid` uses it (the `focusable
 ## Install
 
 ```bash
-pnpm add @tv-stack/focus
+pnpm add @vie-stack/focus
 ```
 
 ## Usage
 
 ```ts
-import { createFocusEngine, createKeyMap } from "@tv-stack/focus";
+import { createFocusEngine, createKeyMap } from "@vie-stack/focus";
 
 const focus = createFocusEngine();
 const nav = focus.add({ group: { topology: "row" } });
@@ -101,14 +101,14 @@ On Tizen, keys other than the arrows, Enter and Back must be registered with
 `dispatch(action)` calls `onAction` from the focused item outward; an arrow nobody handled then
 moves focus.
 
-## Held keys and long presses: `@tv-stack/focus/repeat`
+## Held keys and long presses: `@vie-stack/focus/repeat`
 
 A remote held down sends key-downs at its repeat rate (about 20 a second). Handled one by one,
 each moves focus, and a slow frame lets focus run ahead of what the screen shows. `createKeyRepeat`
 handles key-down and key-up for the engine:
 
 ```ts
-import { createKeyRepeat } from "@tv-stack/focus/repeat";
+import { createKeyRepeat } from "@vie-stack/focus/repeat";
 
 const keys = createKeyRepeat(focus, { longPress: { enter: "menu" } });
 document.addEventListener("keydown", (e) => keys.keydown(e) && e.preventDefault());
@@ -142,14 +142,14 @@ renderer.onFrame(() => keys.drawn()); // each drawn frame lets the next repeat m
 `keys.reset()` forgets held keys and a pending long press (a page change). The root entry does not
 import this subpath: an app without it pays nothing for it (`pnpm size`: `focus-repeat`).
 
-## Focus memory across pages: `@tv-stack/focus/memory`
+## Focus memory across pages: `@vie-stack/focus/memory`
 
 A page's nodes are made again when the app comes back to it, so a group's own `memory` is gone.
 `createFocusMemory` keeps, by key, the path from a page's group to the focused item (the `order`
 of each node) and puts focus back on it:
 
 ```ts
-import { createFocusMemory } from "@tv-stack/focus/memory";
+import { createFocusMemory } from "@vie-stack/focus/memory";
 
 const memory = createFocusMemory(focus);
 // The page's group, each time the page is made (the Solid binding's `focusRef`):
@@ -162,7 +162,7 @@ saved after the microtasks of the current turn (after the Solid binding's `autof
 wins over). `save(key, group)` and `restore(key, group)` do it by hand; `forget(key)` drops it.
 A step that no longer exists falls back to that group's own entry (its memory, else its first
 item). For virtual lists, pass `reveal(group, order)`: called when an item is not made yet, it
-makes it (`revealFocus` of `@tv-stack/renderer/solid/nav` does it for its rows and columns).
+makes it (`revealFocus` of `@js-stack/renderer/solid/nav` does it for its rows and columns).
 
 ## Old TV engines
 
@@ -178,3 +178,9 @@ has no timers; `./repeat` uses `setTimeout` for long presses only, and `./memory
   the repeat rate moves at the frame rate.
 - `./memory` finds items by `order`: give the items of a page a stable `order` (their index) when
   the page can be made with items in another order.
+
+## License
+
+Dual licensed: [AGPL-3.0-only](LICENSE) for everyone, or a commercial license for those who cannot
+meet the AGPL-3.0's terms (for example in a closed-source app or service). See
+[COMMERCIAL-LICENSE.md](https://github.com/vie-stack/stack/blob/main/COMMERCIAL-LICENSE.md).

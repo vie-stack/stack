@@ -1,0 +1,16 @@
+[package]
+name = "tauri-plugin-tvs-share"
+version = "0.0.0"
+description = "Opens the system share sheet (Android, iOS) with text, an address and files, for @vie-stack/native/share."
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+links = "tauri-plugin-tvs-share"
+
+[dependencies]
+tauri = { version = "2" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

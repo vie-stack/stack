@@ -1,6 +1,7 @@
 {
-  "name": "@tv-stack/focus",
+  "name": "@vie-stack/focus",
   "version": "0.0.0",
+  "license": "AGPL-3.0-only",
   "description": "A focus engine for TV apps in plain TypeScript, with no DOM: groups with linear or grid topology, scopes that trap focus, per-group focus history, a spatial fallback, and remote keys (vendor keycodes included) mapped to typed actions dispatched from the focused node outward. Each move says which rule decided it.",
   "type": "module",
   "sideEffects": false,

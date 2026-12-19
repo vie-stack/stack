@@ -1,0 +1,31 @@
+{
+  "name": "example-renderer-bench-tvos",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "description": "The renderer bench's home screen on Apple TV: the NativeScript project around ../src, unchanged, through @vie-stack/nativescript.",
+  "main": "app/app.ts",
+  "scripts": {
+    "bundle": "webpack --config webpack.config.js --env tvos --env platform=tvos --env production",
+    "tvos": "ns run tvos --emulator --no-hmr",
+    "build:tvos": "ns build tvos",
+    "clean": "ns clean"
+  },
+  "dependencies": {
+    "@nativescript/canvas": "3.0.0-alpha.23",
+    "@nativescript/canvas-polyfill": "3.0.0-alpha.23",
+    "@nativescript/core": "9.2.0-tvos.0",
+    "@solidjs/universal": "^2.0.5",
+    "@vie-stack/focus": "link:../../../packages/focus",
+    "@vie-stack/nativescript": "link:../../../packages/nativescript",
+    "@js-stack/renderer": "link:../../../packages/renderer",
+    "solid-js": "^2.0.5"
+  },
+  "devDependencies": {
+    "@nativescript/tvos": "9.1.0",
+    "@nativescript/types": "9.1.1",
+    "@nativescript/webpack": "5.0.39-tvos.0",
+    "@solidjs/compiler": "^2.0.4",
+    "nativescript": "9.2.0-tvos.0",
+    "typescript": "~5.9.3"
+  }
+}

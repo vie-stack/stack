@@ -210,7 +210,7 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
       throw err(
         "NO_CRYPTO",
         "this engine has no crypto.subtle (not a secure context, or an old engine). " +
-          `Pass crypto: jsCrypto from "@tv-stack/hot-update/js-crypto".`,
+          `Pass crypto: jsCrypto from "@js-stack/hot-update/js-crypto".`,
       );
     }
     return crypto;
@@ -353,7 +353,7 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
   }
 
   const plugin: MicroPlugin = {
-    name: `tv-stack-hot-update:${app}`,
+    name: `js-stack-hot-update:${app}`,
     async beforeLoadApp(args) {
       if (args.name !== app) return;
       if (!preparing) preparing = prepare();

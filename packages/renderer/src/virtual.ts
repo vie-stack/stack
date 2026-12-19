@@ -1,6 +1,6 @@
-// @tv-stack/renderer/virtual: a virtual list, rail or grid. Only the items on the screen (and a
+// @js-stack/renderer/virtual: a virtual list, rail or grid. Only the items on the screen (and a
 // margin) exist as nodes; scrolling moves one content node (a translate); an item that leaves can
-// be handed to the next one that comes (`reuse`). Import it from "@tv-stack/renderer/virtual".
+// be handed to the next one that comes (`reuse`). Import it from "@js-stack/renderer/virtual".
 import type { Animator, Easing } from "./animation";
 import { runLayout } from "./layout";
 import { Node } from "./node";

@@ -1,0 +1,19 @@
+# This folder is its own pnpm root: the repository's install never reaches it (CI installs no
+# NativeScript), and its install never touches the repository's lockfile.
+#
+# Flat node_modules: the NativeScript CLI finds plugins by walking node_modules, and
+# @nativescript/canvas finds its native headers there.
+nodeLinker: hoisted
+onlyBuiltDependencies:
+  - "@nativescript/core"
+  - "@nativescript/webpack"
+  - nativescript
+# The polyfill asks for "*" of its sibling packages, which would install their latest line. Keep
+# every canvas package on the same alpha, the line with tvOS builds.
+overrides:
+  "@nativescript/canvas": 3.0.0-alpha.23
+  "@nativescript/canvas-media": 3.0.0-alpha.23
+  "@nativescript/canvas-svg": 3.0.0-alpha.23
+  # @nativescript/webpack 5.0.39-tvos.0 loads webpack/lib/dependencies/WorkerDependency, which
+  # webpack 5.112 removed.
+  webpack: 5.111.0

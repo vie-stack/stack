@@ -1,4 +1,4 @@
-// @tv-stack/focus: a focus engine for TV apps, in plain TypeScript with no DOM.
+// @vie-stack/focus: a focus engine for TV apps, in plain TypeScript with no DOM.
 export { createFocusEngine } from "./engine";
 export type {
   ActionHandler,

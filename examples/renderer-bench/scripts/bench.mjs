@@ -1,4 +1,4 @@
-// Runs the scripted remote-key session on both apps in headless Chrome and writes the results
+// Runs the scripted remote-key session on each app (viestack, viestack-all, solidtv, lightning) in headless Chrome and writes the results
 // (results/results.json and results/results.md).
 //
 //   pnpm --filter example-renderer-bench build
@@ -31,12 +31,34 @@ const runs = Number(arg("runs", "3"));
 // it): more profiled runs give a steadier median.
 const profileRuns = Number(arg("profile-runs", String(runs)));
 const port = Number(arg("port", "5192"));
-const only = arg("apps", "tvstack,tvstack-all,solidtv").split(",");
+// --apps <ids>: the apps to run (default all four). --merge: keep the other apps' results, profiles
+// and sizes from the file this run writes, and replace only those of --apps.
+const only = arg("apps", "viestack,viestack-all,solidtv,lightning").split(",");
+const merge = process.argv.includes("--merge");
+// --scene mixed: the mixed scene (src/mixed/scene.ts) with --rows rows (default 30), written to
+// results/mixed.json and results/mixed.md.
+// --vvirtual 0: every row of the mixed scene is made (results/mixed-allrows.*). --images real or
+// real-local: movie images (src/images.ts; `node scripts/tmdb.mjs download` first for real-local),
+// results/<name>-<images>.*.
+const mixed = arg("scene", "home") === "mixed";
+const rows = Number(arg("rows", "30"));
+const allRows = mixed && arg("vvirtual", "1") === "0";
+const images = arg("images", "generated");
+const query = [
+  mixed ? `scene=mixed&rows=${rows}` : "",
+  allRows ? "vvirtual=0" : "",
+  images !== "generated" ? `images=${images}` : "",
+]
+  .filter(Boolean)
+  .join("&");
 const APPS = [
-  { id: "tvstack", name: "@tv-stack/renderer", path: "tvstack.html" },
-  { id: "tvstack-all", name: "@tv-stack/renderer, no virtual rails", path: "tvstack.html?virtual=0" },
+  { id: "viestack", name: "@js-stack/renderer", path: "viestack.html" },
+  { id: "viestack-all", name: "@js-stack/renderer, no virtual rails", path: "viestack.html?virtual=0" },
   { id: "solidtv", name: "@solidtv/renderer", path: "solidtv.html" },
-].filter((a) => only.includes(a.id));
+  { id: "lightning", name: "@lightningjs/renderer", path: "lightning.html" },
+]
+  .filter((a) => only.includes(a.id))
+  .map((a) => (query ? { ...a, path: a.path + (a.path.includes("?") ? "&" : "?") + query } : a));
 
 if (!existsSync(root + "dist/.vite/manifest.json")) {
   console.error("No build: run `pnpm --filter example-renderer-bench build` first.");
@@ -77,7 +99,11 @@ function bundle(entry) {
   }
   return { min, gzip, chunks };
 }
-const sizes = { tvstack: bundle("tvstack.html"), solidtv: bundle("solidtv.html") };
+const sizes = {
+  viestack: bundle("viestack.html"),
+  solidtv: bundle("solidtv.html"),
+  lightning: bundle("lightning.html"),
+};
 
 const server = await preview({ root, logLevel: "silent", preview: { port, strictPort: true } });
 const browser = await chromium.launch({ executablePath, headless: true, args: ["--enable-precise-memory-info"] });
@@ -103,7 +129,10 @@ async function once(app, rate, profile) {
     await cdp.send("Profiler.setSamplingInterval", { interval: 200 });
     await cdp.send("Profiler.start");
   }
-  const result = await page.evaluate((name) => window.__bench.run(name), app.name);
+  const result = await page.evaluate(
+    ([name, m]) => (m ? window.__mixed.run(name) : window.__bench.run(name)),
+    [app.name, mixed],
+  );
   let cpu;
   if (profile) cpu = summarize((await cdp.send("Profiler.stop")).profile);
   await cdp.send("HeapProfiler.collectGarbage");
@@ -151,7 +180,14 @@ function summarize(profile) {
   return { totalMs: Math.round(total), busyMs: Math.round(busy), rows, functions };
 }
 
+const medians = (list) => {
+  const out = {};
+  for (const k of Object.keys(list[0])) if (typeof list[0][k] === "number") out[k] = median(list.map((x) => x[k]));
+  return out;
+};
+
 const results = [];
+const blankRuns = [];
 for (const app of APPS) {
   for (const rate of rates) {
     const list = [];
@@ -162,9 +198,25 @@ for (const app of APPS) {
         `${app.name} x${rate} run ${r + 1}: ${result.fpsAvg} fps, 1% low ${result.fpsP1Low}, dropped ${result.dropped}, p95 ${result.frameP95} ms`,
       );
     }
-    const keys = Object.keys(list[0]).filter((k) => typeof list[0][k] === "number");
-    const med = { app: app.id, renderer: app.name, throttle: rate, runs, gl: list[0].gl };
-    for (const k of keys) med[k] = median(list.map((x) => x[k]));
+    const med = { app: app.id, renderer: app.name, throttle: rate, runs, gl: list[0].gl, ...medians(list) };
+    if (mixed) {
+      // The parts by name, each number the median of the runs.
+      for (const key of ["phases", "kinds"])
+        med[key] = list[0][key].map((p) => ({
+          name: p.name,
+          ...medians(list.map((x) => x[key].find((q) => q.name === p.name))),
+        }));
+      med.mismatches = Math.max(...list.map((x) => x.mismatches));
+      med.firstMismatch = list.map((x) => x.firstMismatch).find(Boolean) || "";
+      if (med.mismatches) console.log(`  focus differs from the script: ${med.firstMismatch}`);
+      // The content area drew nothing after some Up or Down keys (src/mixed/run.ts): the run fails.
+      med.blank = Math.max(...list.map((x) => x.blank));
+      med.firstBlank = list.map((x) => x.firstBlank).find(Boolean) || "";
+      if (med.blank) {
+        blankRuns.push(`${app.name} at ${rate}x`);
+        console.log(`  the content area drew nothing after ${med.blank} keys, first ${med.firstBlank}`);
+      }
+    }
     results.push(med);
   }
 }
@@ -194,25 +246,52 @@ const meta = {
   gl: results[0] && results[0].gl,
   platform: `${process.platform} ${process.arch}`,
 };
+const name = (mixed ? "mixed" : "results") + (allRows ? "-allrows" : "") + (images !== "generated" ? `-${images}` : "");
+let finalResults = results;
+let finalProfiles = profiles;
+let finalSizes = sizes;
+if (merge && existsSync(out + name + ".json")) {
+  const prev = JSON.parse(readFileSync(out + name + ".json", "utf8"));
+  const replaced = new Set(APPS.map((a) => a.id));
+  const kept = (prev.results || []).filter((r) => !replaced.has(r.app));
+  finalResults = [...kept, ...results];
+  finalProfiles = { ...prev.profiles, ...profiles };
+  finalSizes = { ...prev.sizes, ...sizes };
+}
 writeFileSync(
-  out + "results.json",
-  await format(JSON.stringify({ meta, sizes, results, profiles, profileRate }), { parser: "json", printWidth: 120 }),
+  out + name + ".json",
+  await format(
+    JSON.stringify({
+      meta,
+      scene: mixed ? { name: "mixed", rows, virtualRows: !allRows } : { name: "home" },
+      images,
+      sizes: finalSizes,
+      results: finalResults,
+      profiles: finalProfiles,
+      profileRate,
+    }),
+    {
+      parser: "json",
+      printWidth: 120,
+    },
+  ),
 );
 
 const kb = (b) => (b / 1024).toFixed(1);
 const mb = (b) => (b / 1048576).toFixed(1);
-let md = `Headless Chrome ${meta.chrome}, ${meta.platform}, GPU: ${meta.gl}. Canvas 1920x1080, median of ${runs} runs.\n\n`;
+let md = `Headless Chrome ${meta.chrome}, ${meta.platform}, GPU: ${meta.gl}. Canvas 1920x1080, median of ${runs} runs.${mixed ? ` Mixed scene, ${rows} rows${allRows ? ", every row made" : ", rows made around the screen"}.` : ""} Images: ${images}.\n\n`;
 md +=
   "| Renderer | CPU | fps avg | fps 1% low | dropped | frame p95 (ms) | rAF work avg / p95 (ms) | key handler avg / max (ms) | draw calls / frame (max) | textures (MB) | JS heap (MB) | first frame (ms) |\n";
 md += "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n";
-for (const r of results)
+for (const r of finalResults)
   md += `| ${r.renderer} | ${r.throttle}x | ${r.fpsAvg.toFixed(1)} | ${r.fpsP1Low.toFixed(1)} | ${r.dropped} | ${r.frameP95.toFixed(1)} | ${r.rafMsAvg.toFixed(2)} / ${r.rafMsP95.toFixed(2)} | ${r.keyMsAvg.toFixed(2)} / ${r.keyMsMax.toFixed(1)} | ${r.drawCallsAvg.toFixed(1)} (${r.drawCallsMax}) | ${mb(r.textureBytes)} | ${mb(r.heapBytes)} | ${Math.round(r.firstFrameMs)} |\n`;
+if (mixed) md += mixedTables(finalResults);
 md += `\n| App | JavaScript (min) | gzip | by chunk (gzip) |\n| --- | --- | --- | --- |\n`;
-for (const [k, s] of Object.entries(sizes))
+for (const [k, s] of Object.entries(finalSizes))
   md += `| ${k} | ${kb(s.min)} KB | ${kb(s.gzip)} KB | ${Object.entries(s.chunks)
     .map(([c, z]) => `${c} ${kb(z)}`)
     .join(", ")} |\n`;
-for (const [k, p] of Object.entries(profiles)) {
+for (const [k, p] of Object.entries(finalProfiles)) {
   md += `\nMain thread at ${profileRate}x, ${k} (busy ${p.busyMs} of ${p.totalMs} ms, median of ${p.busyRuns.join(" / ")}): `;
   md += p.rows
     .slice(0, 8)
@@ -221,5 +300,42 @@ for (const [k, p] of Object.entries(profiles)) {
   md += "\n";
 }
 // Formatted like the repo (aligned tables), so it can be pasted into the README as it is.
-writeFileSync(out + "results.md", await format(md, { parser: "markdown", printWidth: 120 }));
+writeFileSync(out + name + ".md", await format(md, { parser: "markdown", printWidth: 120 }));
+if (blankRuns.length) {
+  console.error(
+    `The content area drew nothing after some keys (${blankRuns.join(", ")}): these numbers are not of the whole screen.`,
+  );
+  process.exitCode = 1;
+}
 console.log("\n" + md);
+
+// The mixed scene's tables: latency and upload of the whole run, then each part of the script and
+// the scroll keys by the kind of row they land in, the apps side by side per throttling rate.
+function mixedTables(list) {
+  let t =
+    "\n| Renderer | CPU | frame p50 (ms) | key to frame p50 / p95 / max (ms) | uploads (MB) | nodes | first screen images in (ms) | upload ms load / run | decode ms per image | keys not drawn | focus off the script | content blank |\n";
+  t += "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n";
+  for (const r of list)
+    t += `| ${r.renderer} | ${r.throttle}x | ${r.frameP50.toFixed(1)} | ${r.latencyP50.toFixed(1)} / ${r.latencyP95.toFixed(1)} / ${r.latencyMax.toFixed(1)} | ${mb(r.uploadBytes)} | ${r.nodes} | ${Math.round(r.imagesInMs)} | ${r.uploadMsLoad.toFixed(0)} / ${r.uploadMsRun.toFixed(0)} | ${r.decodeMsAvg.toFixed(1)} | ${r.undrawn} | ${r.mismatches} | ${r.blank} of ${r.probes} |\n`;
+  for (const [key, title] of [
+    ["phases", "By part of the script"],
+    ["kinds", "Scroll keys (down, then up) by the kind of row they land in"],
+  ]) {
+    t += `\n${title}: dropped frames, frame p50 / p95 (ms), key to frame p50 / p95 (ms), draw calls per drawn frame, uploads (MB).\n\n`;
+    t += "| Part | keys | " + list.map((r) => `${r.app} ${r.throttle}x`).join(" | ") + " |\n";
+    t += "| --- | --- | " + list.map(() => "---").join(" | ") + " |\n";
+    for (const p of list[0][key])
+      t +=
+        `| ${p.name} | ${p.presses} | ` +
+        list
+          .map((r) => {
+            const q = r[key].find((x) => x.name === p.name);
+            return q
+              ? `${q.dropped}, ${q.frameP50.toFixed(1)} / ${q.frameP95.toFixed(1)}, ${q.latencyP50.toFixed(1)} / ${q.latencyP95.toFixed(1)}, ${q.drawCallsAvg.toFixed(0)}, ${mb(q.uploadBytes)}`
+              : "";
+          })
+          .join(" | ") +
+        " |\n";
+  }
+  return t;
+}

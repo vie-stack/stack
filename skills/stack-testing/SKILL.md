@@ -1,6 +1,6 @@
 ---
 name: stack-testing
-description: How to test tv-stack - Vitest from source, @js-stack/micro tests on a real Module Federation instance with fake mini apps (fake-remote.ts), Solid helper tests with createRoot and createEffect, @js-stack/api tests on a fake fetch, @js-stack/player tests on happy-dom with fake YouTube and TikTok players, window.Hls, window.shaka and google.ima, the focus engine and the renderer's CPU-side parts (layout, atlas, nodes, animation, virtual lists), the browser check of the built example (scripts/example-check.mjs), and the renderer benchmark. Use when writing or fixing tests, or deciding what a change needs tested.
+description: How to test vie-stack - Vitest from source, @js-stack/micro tests on a real Module Federation instance with fake mini apps (fake-remote.ts), Solid helper tests with createRoot and createEffect, @js-stack/api tests on a fake fetch, @js-stack/player tests on happy-dom with fake YouTube and TikTok players, window.Hls, window.shaka and google.ima, @vie-stack/nativescript tests on a stand-in of the canvas polyfill's globals, a fake UIKit and mocked NativeScript modules, the focus engine and the renderer's CPU-side parts (layout, atlas, nodes, animation, virtual lists), the browser check of the built example (scripts/example-check.mjs), and the renderer benchmark. Use when writing or fixing tests, or deciding what a change needs tested.
 ---
 
 # Testing
@@ -12,7 +12,7 @@ pnpm typecheck                                       # types, tests included
 pnpm build && pnpm example:check                     # the built example in headless Chrome
 ```
 
-`vitest.config.js` maps `@tv-stack/<pkg>` and `@tv-stack/<pkg>/<sub>` (and the same names under
+`vitest.config.js` maps `@vie-stack/<pkg>` and `@vie-stack/<pkg>/<sub>` (and the same names under
 `@js-stack`) to `src`, and uses Solid's
 client build (`browser` condition), so tests need no build.
 
@@ -48,7 +48,7 @@ What each change needs:
 
 The runtime logs its own warnings to stderr in failing-load tests; that is expected.
 
-## Unit tests of @tv-stack/hot-update
+## Unit tests of @js-stack/hot-update
 
 `packages/hot-update/test/fixtures.ts`:
 
@@ -67,6 +67,46 @@ The runtime logs its own warnings to stderr in failing-load tests; that is expec
 What each change needs: launch choice and rollback in `select.test.ts` (pure) and a flow in
 `hot-update.test.ts`; manifest rules in `manifest.test.ts`; crypto in `crypto.test.ts` (against
 Node's signatures); link kinds, the CLI and `buildRelease` in `release.test.ts`.
+
+## Unit tests of @vie-stack/cli
+
+`packages/cli/test/fixtures.ts`: `fakeRunner(tools, respond)` is a `ToolRunner` with the tools
+"on the PATH" given by name and path (`ALL_TOOLS`); it records every call (`calls`) and answers
+with `respond(call)`, which may write the files the real tool would (the `.wgt` of
+`tizen package`). `makeApp(config)` is a temp folder with a built `dist/` and the config as
+`tvs.config.mjs`. Run commands with `main(argv, { runner, cwd, env, home, os, log, error })` and
+assert the exact command lines and the files written.
+
+- `config.test.ts`: loading (`.mjs`, `.ts` importing `defineConfig`, `--config`), the checks of
+  `resolveConfig`, `initConfig`.
+- `generate.test.ts`: `config.xml`, `appinfo.json`, `tar`/`ar`/`packIpk` read back with a small
+  reader in the test, and the device list readers.
+- `cli.test.ts`: every command and platform, missing tools, failing tools, device choice, `doctor`.
+- `desktop.test.ts`: the desktop platforms (`mac`, `windows`, `linux`, `desktop`), with
+  `makeTauriProject(dir)` (a `src-tauri/` with `Cargo.toml`, icons and the app's own
+  `node_modules/.bin/tauri`) and a fake `tauri build` that writes bundles under
+  `src-tauri/target/release/bundle`; pass `os` (`darwin`, `win32`, `linux`) to `main` to test each
+  OS, its doctor checks and the refusal to cross-build. `tauriConfig` and the scaffold are tested
+  there too.
+- `mobile.test.ts`: the phone platforms (`android`, `ios`) on an app made by `tvs init mobile`
+  with its own `node_modules/.bin/tauri` and a stand-in `@vie-stack/native`, a fake Android SDK,
+  NDK and JDK in a temp folder (`makeAndroidSdk`, passed as `ANDROID_HOME` and `JAVA_HOME`), and
+  a fake Tauri CLI that writes what the real one does (icons, `gen/android`, `gen/apple`, the APK,
+  AAB, simulator `.app` and `.ipa`). It asserts the exact command lines, the environment the Tauri
+  CLI gets, the signing calls (and that no password is on a command line), the doctor's output,
+  the device each run picks, `mobileTauriConfig`, `iosInfoPlist`, `pluginsRs` and
+  `cargoWithPlugins`.
+
+## Unit tests of @vie-stack/native
+
+`packages/native/test/native.test.ts` sets `window.__TAURI_INTERNALS__` to a stand-in whose
+`invoke` records each call (command, args, headers) and answers; it checks what each subpath
+sends, the errors (`NOT_NATIVE` without it, a plugin's `CODE: message`, `NOT_INCLUDED`), and
+picked files read back from an `ArrayBuffer` or a list of numbers. The Rust, Kotlin and Swift
+sides are compiled by the bench's phone builds (CI's `android` and `ios` jobs) and checked by hand
+on an emulator (see the `stack-cli` skill).
+
+What a real SDK and TV do is checked by hand (see the `stack-cli` skill).
 
 ## Unit tests of @js-stack/api
 
@@ -123,7 +163,25 @@ is a devDependency of `packages/player`). Nothing loads from the network:
 Behaviour of the real embed players, streams and ads is checked by hand in a browser (see the
 `stack-player` skill).
 
-## Unit tests of @tv-stack/focus and @tv-stack/renderer
+## Unit tests of @vie-stack/nativescript
+
+No NativeScript is installed in the repository, and none is needed:
+
+- `test/fake-host.ts`: the globals the canvas polyfill leaves (a window whose emitter copies each
+  event, a document that drops listeners, an empty `location`, an `XMLHttpRequest` that records
+  the URLs it opens, a `Worker`, frames run by `host.frame()`). Pass it as `host`.
+- `remote.test.ts`: a fake UIKit (`extend` makes a subclass with the methods given); a press is a
+  call of `pressesBeganWithEvent` with a fake press set, and the test reads the recognizer's
+  `state` (began, ended, failed: the press went to the system).
+- `app.test.ts`: `vi.mock` of `@nativescript/core`, `@nativescript/canvas` and
+  `@nativescript/canvas-polyfill`, and `vi.stubGlobal` of the fake host's globals.
+- `webpack.test.ts`: a fake webpack-chain config that records what `withVieStack` sets; the loader
+  runs on real sources with the real `@solidjs/compiler` and `typescript`.
+
+The real bundle is checked by `pnpm --dir examples/renderer-bench/nativescript bundle` (see the
+`stack-nativescript` skill); a simulator run needs Xcode.
+
+## Unit tests of @vie-stack/focus and @js-stack/renderer
 
 The focus engine has no DOM: `packages/focus/test/engine.test.ts` builds trees with `add` and
 `rect` functions and asserts `move()`'s `to`, `rule` and `entry` (say which rule decided in the
@@ -136,19 +194,41 @@ bare `Node` root (`render(code, { root }, engine)`: no WebGL) and `flush()` afte
 The renderer's tests run without WebGL: they test what the CPU does, on `Node`s with no renderer
 attached (`node.test.ts`: dirty flags, tree, colors, `layoutText` with a fake `measure`),
 `layout.test.ts` (`layoutChildren`/`runLayout`, and how many containers were laid out again),
-`atlas.test.ts` (`ShelfPacker`, `TextureCache` with a fake backend: budget, LRU, the rule that a
-texture drawn in the last 2 frames is never evicted), `animation.test.ts` (`createAnimator` and
+`atlas.test.ts` (`ShelfPacker`, `TextureCache` with a fake backend: budget, LRU, a new image taking the
+place of the least recently drawn one of its size, the rule that a texture drawn in the last 2 frames is never evicted), `animation.test.ts` (`createAnimator` and
 `createVirtualList` on a fake renderer whose `addTicker` you step by hand) and `virtual.test.ts`
 (grids, `reuse`, measured and function sizes, and focus moved through a 1000-item grid by a real
-`@tv-stack/focus` engine registered from `mounted`/`destroy`).
+`@vie-stack/focus` engine registered from `mounted`/`destroy`).
 
 `renderer.test.ts` runs the real `createRenderer` on `test/fake-gl.ts`: a canvas whose WebGL
 context is a no-op `Proxy` that keeps the vertex buffer (`quads()` reads each non-empty quad's
-position and texture coordinates), and `fakeImages(files)`, which installs `XMLHttpRequest` (PNG
+position and texture coordinates, freed slots included; `drawn()` reads only the quads the last
+drawn frame's `drawElements` calls drew, so a node removed or hidden is gone from it), and `fakeImages(files)`, which installs `XMLHttpRequest` (PNG
 headers of the sizes given; `null` or a missing URL is a 404) and `createImageBitmap` (records its
 crop and size). `settle()` flushes frames while the decodes resolve. Use it for what the CPU writes
-for the GPU (image fit and UVs, image events, `onLayout`); how it looks is still checked in a
-browser by the benchmark example (see the `stack-renderer` skill).
+for the GPU (image fit and UVs, image events, `onLayout`, a subtree removed and inserted again); how it looks is still checked in a
+browser by the benchmark example (see the `stack-renderer` skill). The bench's mixed scene
+(`?scene=mixed`) also checks that both apps move focus as its script says (`mismatches` 0 in
+`results/mixed.json`) and that the content area draws something after every Up and Down (`blank` 0:
+a column of the frame's pixels is read back; `bench` exits with 1 otherwise).
+
+## The subpixel check
+
+`scripts/subpixel-check.mjs` (`pnpm subpixel:check`, after `pnpm build`; in CI) bundles the built
+renderer, draws scenes with `/subpixel` in headless Chrome and reads their pixels: the steps of text,
+boxes, images, clips and layers at 0.3 px a frame, the same picture as without the option on whole
+pixels, text at rest, seams, and a frame played to against the same one drawn first. `--cost` prints frame
+times. `packages/renderer/test/subpixel.test.ts` tests what goes to the GPU (`extra()` of `fake-gl.ts` is
+its second vertex buffer).
+
+## The backdrop check
+
+`scripts/backdrop-check.mjs` (`pnpm backdrop:check`, after `pnpm build`; in CI) draws stripes, boxes and
+a layer under a panel with `/backdrop` in headless Chrome and reads the pixels: the stripes behind it are
+flat (blurred) and the tint is mixed in, its child is sharp, and `backdrop.stats.updates` grows only when
+what is behind it changes. `--cost` prints frame times. `packages/renderer/test/backdrop.test.ts` tests
+the GL side with `fake-gl.ts` (`createdFramebuffers`, `framebufferDraws`, `passes`; `noFramebuffer` in
+`FakeGPU` for a GPU that cannot draw into a texture).
 
 ## The example check
 

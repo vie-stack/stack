@@ -1,0 +1,66 @@
+{
+  "name": "@vie-stack/nativescript",
+  "version": "0.0.0",
+  "license": "AGPL-3.0-only",
+  "description": "Runs a @js-stack/renderer app on Apple TV (tvOS) through NativeScript, from the same src/ as its web build: the renderer's canvas bound to an @nativescript/canvas view, the browser globals the canvas polyfill lacks, the Siri Remote as key events on document, the render loop paused in the background, and a webpack helper that compiles src/ as the web build does.",
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./app": {
+      "types": "./dist/app.d.ts",
+      "import": "./dist/app.js"
+    },
+    "./webpack": {
+      "types": "./dist/webpack.d.ts",
+      "import": "./dist/webpack.js",
+      "default": "./dist/webpack.js"
+    },
+    "./webpack-loader": {
+      "types": "./dist/webpack-loader.d.ts",
+      "import": "./dist/webpack-loader.js",
+      "default": "./dist/webpack-loader.js"
+    }
+  },
+  "scripts": {
+    "build": "rolldown -c rolldown.config.js && tsc -p tsconfig.build.json --emitDeclarationOnly",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@solidjs/compiler": "^2.0.4",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0"
+  },
+  "peerDependencies": {
+    "@nativescript/canvas": ">=3.0.0-alpha.10",
+    "@nativescript/canvas-polyfill": ">=3.0.0-alpha.10",
+    "@nativescript/core": ">=9.2.0-tvos.0",
+    "@solidjs/compiler": "^2.0.4",
+    "typescript": ">=5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@nativescript/canvas": {
+      "optional": true
+    },
+    "@nativescript/canvas-polyfill": {
+      "optional": true
+    },
+    "@nativescript/core": {
+      "optional": true
+    },
+    "@solidjs/compiler": {
+      "optional": true
+    },
+    "typescript": {
+      "optional": true
+    }
+  }
+}

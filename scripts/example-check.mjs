@@ -9,7 +9,7 @@
 // 5. A mini app whose manifest needs a newer solid-js is refused with the compat message, and none
 //    of its code is fetched.
 //
-// @tv-stack/hot-update (the host's default: the built-in copy in examples/host/dist/builtin, the
+// @js-stack/hot-update (the host's default: the built-in copy in examples/host/dist/builtin, the
 // releases of examples/host/scripts/release.mjs on the example CDN at :5182). One browser profile
 // is one TV: its IndexedDB persists across reloads, which are app restarts.
 //
@@ -31,7 +31,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { preview } from "vite";
-import { contentSecurityPolicy } from "@tv-stack/hot-update/node";
+import { contentSecurityPolicy } from "@js-stack/hot-update/node";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const CHROMES = [

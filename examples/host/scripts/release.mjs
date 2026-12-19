@@ -9,12 +9,12 @@
 //    production -> 2.0.0, beta -> 3.0.0 (never ready: rolls back), next -> 2.1.0 (needs shell
 //    9.0.0: "needs store update"), kill -> 2.0.0 with the kill switch on.
 //
-// Run by `build` and `dev` of this package (after @js-stack/micro, @tv-stack/hot-update and hello
+// Run by `build` and `dev` of this package (after @js-stack/micro, @js-stack/hot-update and hello
 // are built). Both output folders are git-ignored.
 import { existsSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
-import { buildRelease, loadPrivateKey, publishChannel, writeKeys } from "@tv-stack/hot-update/node";
+import { buildRelease, loadPrivateKey, publishChannel, writeKeys } from "@js-stack/hot-update/node";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const hello = here("../../hello/");

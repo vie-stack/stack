@@ -21,14 +21,101 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
+      # Every package.json is AGPL-3.0-only and every package ships the root LICENSE.
+      - run: pnpm license:check
       # oxlint: errors fail the job, warnings do not.
       - run: pnpm lint
       # Every package and the examples (host and mini app).
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test
-      # The next three read the build above.
+      # The rest read the build above.
       - run: pnpm size
       - run: pnpm legacy
+      # The pixels of @js-stack/renderer/subpixel in headless Chrome: even steps, no seams.
+      - run: pnpm subpixel:check
+      # The pixels of @js-stack/renderer/backdrop in headless Chrome: blurred, tinted, drawn again only when what is behind changes.
+      - run: pnpm backdrop:check
       # The built example in headless Chrome (the runner's /usr/bin/google-chrome).
       - run: pnpm example:check
+
+  # The renderer bench as an Android app: the debug APK of tvs build android, for the emulator's ABI.
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples/renderer-bench
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      # A download can fail on a hosted runner's network: try again before failing.
+      - run: for i in 1 2 3; do rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android && exit 0; sleep 15; done; exit 1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: examples/renderer-bench/mobile/src-tauri
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: pnpm --filter "./packages/*" build
+        working-directory: .
+      # The runner's Android SDK and NDK (ANDROID_HOME, ANDROID_NDK_HOME).
+      - run: pnpm exec tvs doctor || true
+      - run: pnpm exec tvs build android --debug --target x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderer-bench-android-debug
+          path: examples/renderer-bench/dist-tv/android/*.apk
+          retention-days: 7
+
+  # The renderer bench as an iOS app: tvs build ios --simulator, then the app installed, started and
+  # captured on a simulator (the screenshot is an artifact).
+  ios:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: examples/renderer-bench
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: brew install xcodegen
+      # A download can fail on a hosted runner's network: try again before failing.
+      - run: for i in 1 2 3; do rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios && exit 0; sleep 15; done; exit 1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: examples/renderer-bench/mobile/src-tauri
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: pnpm --filter "./packages/*" build
+        working-directory: .
+      - run: pnpm exec tvs doctor || true
+      - run: pnpm exec tvs build ios --simulator
+      - name: Run on a simulator and take a screenshot
+        run: |
+          udid=$(xcrun simctl list devices available --json | node -e '
+            let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
+              const all = Object.entries(JSON.parse(s).devices).filter(([k]) => k.includes("iOS"));
+              const phone = all.flatMap(([, list]) => list).find((d) => d.name.startsWith("iPhone"));
+              console.log(phone.udid);
+            });')
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl install "$udid" dist-tv/ios/simulator/*.app
+          xcrun simctl launch "$udid" dev.viestack.rendererbench
+          sleep 20
+          xcrun simctl io "$udid" screenshot "$RUNNER_TEMP/renderer-bench-ios.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderer-bench-ios-simulator
+          path: ${{ runner.temp }}/renderer-bench-ios.png
+          retention-days: 7

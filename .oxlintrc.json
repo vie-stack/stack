@@ -13,7 +13,11 @@
     "examples/host/.releases/**",
     "examples/host/cdn/**",
     "examples/host/public/builtin/**",
-    "coverage/**"
+    "coverage/**",
+    "**/src-tauri/target/**",
+    "**/src-tauri/gen/**",
+    "packages/*/tauri/*/android/build/**",
+    "packages/*/tauri/*/android/.tauri/**"
   ],
   "rules": {
     // Solid refs (`let el!: HTMLElement; <div ref={el}>`) are assigned by the JSX compiler.
@@ -29,6 +33,8 @@
     "unicorn/require-post-message-target-origin": "off",
     // Small helpers stay next to their only use; hoisting them adds no speed that matters here.
     "unicorn/consistent-function-scoping": "off",
+    // A polyfill is imported for its globals (`import "@nativescript/canvas-polyfill"`), not for a value.
+    "import/no-unassigned-import": "off",
     // Short local names (url, id, r) reused in inner callbacks are clear in context.
     "no-shadow": "off"
   }

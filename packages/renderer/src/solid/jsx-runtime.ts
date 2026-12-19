@@ -1,5 +1,5 @@
-// The JSX types of @tv-stack/renderer/solid: `jsxImportSource: "@tv-stack/renderer/solid"` (or a
-// `@jsxImportSource @tv-stack/renderer/solid` comment) makes TypeScript read them from here. Solid 2
+// The JSX types of @js-stack/renderer/solid: `jsxImportSource: "@js-stack/renderer/solid"` (or a
+// `@jsxImportSource @js-stack/renderer/solid` comment) makes TypeScript read them from here. Solid 2
 // has no JSX namespace of its own: each renderer declares one. Types only; nothing runs.
 import type { Element as SolidElement } from "solid-js";
 import type { ElementProps } from "../solid";

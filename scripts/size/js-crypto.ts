@@ -1,8 +1,8 @@
 // vs: plain-hot-update
 // The JavaScript crypto fallback (SHA-256, ECDSA P-256) on top of the plain hot-update host.
 import { createMicroHost } from "@js-stack/micro";
-import { createHotUpdate, webCrypto } from "@tv-stack/hot-update";
-import { jsCrypto } from "@tv-stack/hot-update/js-crypto";
+import { createHotUpdate, webCrypto } from "@js-stack/hot-update";
+import { jsCrypto } from "@js-stack/hot-update/js-crypto";
 
 const updates = createHotUpdate({
   app: "news",

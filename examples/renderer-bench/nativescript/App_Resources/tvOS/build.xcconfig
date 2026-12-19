@@ -1,0 +1,3 @@
+// For a device build, add your team: DEVELOPMENT_TEAM = <team id>; (here and in iOS/build.xcconfig:
+// the CLI reads the team from the iOS one for a tvOS build too).
+TVOS_DEPLOYMENT_TARGET = 16.0;

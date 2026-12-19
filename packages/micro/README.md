@@ -1,7 +1,7 @@
 # @js-stack/micro
 
-**Docs: https://tv-stack.github.io/micro/** (English) and
-https://tv-stack.github.io/vi/micro/ (Vietnamese): this README in long form, one page per
+**Docs: https://vie-stack.github.io/micro/** (English) and
+https://vie-stack.github.io/vi/micro/ (Vietnamese): this README in long form, one page per
 topic, with diagrams.
 
 Micro-frontends on [Module Federation](https://module-federation.io) for any JavaScript app. A
@@ -21,7 +21,7 @@ What it adds to the federation runtime:
 - **Plugins**: one object carries the host's own hooks around a mini app load and any hook of the
   federation runtime (`beforeRequest`, `fetch`, `loadEntry`, `createScript`, `errorLoadRemote`,
   ...), so a later package can rewrite URLs, serve from a local cache, verify signatures or roll
-  back (see [Plugin hooks](#plugin-hooks); `@tv-stack/hot-update` is such a plugin).
+  back (see [Plugin hooks](#plugin-hooks); `@js-stack/hot-update` is such a plugin).
 - **Mini app convention**: `defineMiniApp` and an exposed `./entry` (`@js-stack/micro/remote`).
 - **Build preset**: `@module-federation/vite` with the singletons filled in from package.json and
   a manifest (`@js-stack/micro/vite`). `preset: "tv"` adds what TVs and other old engines need:
@@ -87,7 +87,7 @@ updated) without rebuilding the host.
 
 ## Host usage
 
-On the docs site: https://tv-stack.github.io/micro/host
+On the docs site: https://vie-stack.github.io/micro/host
 
 ```ts
 import { createMicroHost } from "@js-stack/micro";
@@ -187,7 +187,7 @@ import { MiniApp } from "@js-stack/micro/solid";
 
 ## Mini app usage
 
-On the docs site: https://tv-stack.github.io/micro/mini-app
+On the docs site: https://vie-stack.github.io/micro/mini-app
 
 A mini app exposes one module, `./entry`, whose default export is its entry:
 
@@ -232,7 +232,7 @@ Deploying a mini app:
 
 ## Build preset
 
-On the docs site: https://tv-stack.github.io/micro/build-preset
+On the docs site: https://vie-stack.github.io/micro/build-preset
 
 `@js-stack/micro/vite` is `@module-federation/vite` with the js-stack defaults. Use it for the host
 and for each mini app:
@@ -304,7 +304,7 @@ so Vite's own JSX transform stays out (the examples in this repository do this).
 
 ## Plugin hooks
 
-On the docs site: https://tv-stack.github.io/micro/plugin-hooks
+On the docs site: https://vie-stack.github.io/micro/plugin-hooks
 
 A `MicroPlugin` is a federation runtime plugin with three more hooks. Pass plugins in `plugins` or
 `host.use(plugin)`:
@@ -357,7 +357,7 @@ The order of one `host.load(name)`: `beforeLoadApp` â†’ (register the remote) â†
 
 ### Hot updates
 
-[`@tv-stack/hot-update`](../hot-update/README.md) is built on these hooks: `beforeLoadApp` picks
+[`@js-stack/hot-update`](../hot-update/README.md) is built on these hooks: `beforeLoadApp` picks
 the stored or built-in version, `fetch` serves the mini app's manifest from verified local bytes,
 `loadEntry` imports the remote entry from them, and `createScript`/`createLink` refuse a file of
 the release asked for by URL.
@@ -371,7 +371,7 @@ README, "How every chunk is verified").
 
 ## Compat rules
 
-On the docs site: https://tv-stack.github.io/micro/compat
+On the docs site: https://vie-stack.github.io/micro/compat
 
 When a mini app is loaded from its `mf-manifest.json`, the host compares the manifest's `shared`
 list with its own shared versions (`host.shared()`), before any code of the mini app is fetched.
@@ -402,7 +402,7 @@ A mini app registered with a `remoteEntry.js` URL (no manifest) is not checked.
 
 ## Running on TVs and old engines
 
-On the docs site: https://tv-stack.github.io/micro/old-engines
+On the docs site: https://vie-stack.github.io/micro/old-engines
 
 TV apps (webOS, Tizen and similar devices) run on old web engines: **Chromium 68** and newer for
 the TVs of recent years. Turn on the TV preset in the host's and every mini app's Vite config:
@@ -455,7 +455,7 @@ ES module remotes need `<script type="module">` and dynamic `import()`: Chromium
 
 ## Limits
 
-On the docs site: https://tv-stack.github.io/micro/limits
+On the docs site: https://vie-stack.github.io/micro/limits
 
 - **Code is never unloaded.** `update` loads the new version's modules next to the old ones; the
   old ones stay in memory until the page reloads. Switching versions often in one session grows
@@ -472,4 +472,10 @@ On the docs site: https://tv-stack.github.io/micro/limits
 - **CORS.** The host fetches each mini app's manifest and modules across origins.
 - **No manifest, no compat check.** A `remoteEntry.js` URL skips it.
 - **Hooks do not see every chunk** of an ES module remote (see [Plugin hooks](#plugin-hooks));
-  `@tv-stack/hot-update` works around it.
+  `@js-stack/hot-update` works around it.
+
+## License
+
+Dual licensed: [AGPL-3.0-only](LICENSE) for everyone, or a commercial license for those who cannot
+meet the AGPL-3.0's terms (for example in a closed-source app or service). See
+[COMMERCIAL-LICENSE.md](https://github.com/vie-stack/stack/blob/main/COMMERCIAL-LICENSE.md).

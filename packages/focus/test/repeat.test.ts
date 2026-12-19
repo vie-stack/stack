@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { createFocusEngine, type FocusEngine } from "@tv-stack/focus";
-import { createKeyRepeat, type KeyRepeatOptions } from "@tv-stack/focus/repeat";
+import { createFocusEngine, type FocusEngine } from "@vie-stack/focus";
+import { createKeyRepeat, type KeyRepeatOptions } from "@vie-stack/focus/repeat";
 
 const RIGHT = { keyCode: 39 };
 const ENTER = { keyCode: 13 };

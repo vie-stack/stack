@@ -1,0 +1,13 @@
+{
+  "identifier": "tvs-plugins",
+  "description": "Written by tvs from tvs.config.ts (plugins) on every build and run: do not edit.",
+  "windows": [
+    "*"
+  ],
+  "permissions": [
+    "tvs-mobile:default",
+    "tvs-photos:default",
+    "tvs-share:default",
+    "tvs-pick:default"
+  ]
+}

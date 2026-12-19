@@ -49,21 +49,29 @@ export function layoutChildren(n: Node): void {
     let total = 0;
     let grow = 0;
     for (const c of kids) {
-      total += mainOf(c);
+      // A child an earlier pass grew counts with its own size: still the size it was given, it is
+      // the size it had before; any other size was set since and is its own now.
+      const size = mainOf(c);
+      if (!Number.isNaN(c._grown) && size !== c._grown) c._grown = NaN;
+      total += !Number.isNaN(c._grown) ? c._ownMain : size;
       grow += c._grow;
     }
     total += gap * Math.max(0, kids.length - 1);
     main = autoMain ? total + mainPad0 + mainPad1 : row ? n._w : n._h;
     let free = main - mainPad0 - mainPad1 - total;
-    if (free > 0 && grow > 0) {
-      for (const c of kids) {
-        if (!c._grow) continue;
-        const add = (free * c._grow) / grow;
-        if (row) c.setSize(c._w + add, c._h);
-        else c.setSize(c._w, c._h + add);
-      }
-      free = 0;
+    const growing = free > 0 && grow > 0;
+    for (const c of kids) {
+      const grown = !Number.isNaN(c._grown);
+      if (!grown && !(growing && c._grow)) continue;
+      const own = grown ? c._ownMain : mainOf(c);
+      // Grown by this pass from its own size, else (no room left, or no `grow` now) back to it.
+      const size = growing && c._grow ? own + (free * c._grow) / grow : own;
+      if (row) c.setSize(size, c._h);
+      else c.setSize(c._w, size);
+      c._ownMain = own;
+      c._grown = size === own ? NaN : size;
     }
+    if (growing) free = 0;
     let at = mainPad0;
     let between = gap;
     const k = kids.length;

@@ -1,4 +1,4 @@
-// Android TV: a WebView for a store package that runs hot updates (@tv-stack/hot-update).
+// Android TV: a WebView for a store package that runs hot updates (@js-stack/hot-update).
 //
 // - The shell (index.html and its assets) ships in the APK under assets/www/ and is served by
 //   WebViewAssetLoader on https://appassets.androidplatform.net: a secure context, so

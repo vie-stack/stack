@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ShelfPacker, TextureCache } from "@tv-stack/renderer";
+import { ShelfPacker, TextureCache } from "@js-stack/renderer";
 
 describe("ShelfPacker", () => {
   test("packs rectangles of a height on one shelf and opens a new shelf for taller ones", () => {
@@ -58,6 +58,15 @@ function setup(budget: number, pageSize = 100) {
 }
 
 describe("TextureCache", () => {
+  test("a page is marked reused once an entry left it (its padding then holds old texels)", () => {
+    const { cache } = setup(Infinity);
+    const a = cache.add("a", 40, 40, 1);
+    cache.add("b", 40, 40, 1);
+    expect(a.page.reused).toBeFalsy();
+    cache.evict(a);
+    expect(cache.add("c", 40, 40, 2).page.reused).toBe(true);
+  });
+
   test("entries share an atlas page; big ones get their own page", () => {
     const { cache, made } = setup(Infinity);
     const a = cache.add("a", 40, 40, 1);
@@ -151,6 +160,25 @@ describe("TextureCache", () => {
     expect(cache.evictions).toBe(3);
   });
 
+  test("a full page: the least recently drawn entry of the new one's size makes room, older ones of other sizes stay", () => {
+    const { cache } = setup(100 * 100);
+    // A shelf of four 25x50 posters, then a shelf of five 20x40 cards: the page is full.
+    for (const k of ["p1", "p2", "p3", "p4"]) cache.add(k, 25, 50, 5);
+    for (const k of ["w1", "w2", "w3", "w4", "w5"]) cache.add(k, 20, 40, 1);
+    cache.get("p3")!.used = 3;
+    // The cards are older, but their holes would not take a poster: the oldest poster goes, alone.
+    const e = cache.add("p5", 25, 50, 100);
+    expect(cache.get("p3")).toBeUndefined();
+    expect(e.rect).toEqual({ x: 50, y: 0, w: 25, h: 50 });
+    expect(cache.evictions).toBe(1);
+    for (const k of ["p1", "p2", "p4", "w1", "w2", "w3", "w4", "w5"]) expect(cache.get(k)).toBeDefined();
+    // None of a size can go: the least recently drawn of any size, as many as it takes.
+    for (const k of ["p1", "p2", "p4", "p5"]) cache.get(k)!.inList = true;
+    cache.add("p6", 25, 50, 100);
+    expect(cache.evictions).toBe(6);
+    expect(cache.pages).toHaveLength(1);
+  });
+
   test("reset evicts everything and deletes the pages (context loss)", () => {
     const { cache, made } = setup(Infinity);
     const evicted: string[] = [];
@@ -160,5 +188,104 @@ describe("TextureCache", () => {
     expect(evicted.sort()).toEqual(["a", "big"]);
     expect(cache.bytes).toBe(0);
     expect(made.filter((m) => m[0] === "-")).toHaveLength(2);
+  });
+});
+
+describe("TextureCache eviction cost", () => {
+  test("making room with many evictions walks the entries once, in least recently drawn order", () => {
+    const { cache } = setup(100 * 100);
+    for (let i = 0; i < 16; i++) cache.add(`e${i}`, 25, 25, 1 + (i % 4));
+    const evicted: string[] = [];
+    for (const e of cache.entries.values()) e.onEvict = () => evicted.push(e.key);
+    const forEach = cache.entries.forEach.bind(cache.entries);
+    let walks = 0;
+    (cache.entries as { forEach: typeof forEach }).forEach = (...args) => {
+      walks++;
+      return forEach(...args);
+    };
+    // An own page of 80x80 goes past the budget until the whole atlas page is emptied: 16 evictions.
+    expect(cache.tryAdd("big", 80, 80, 10)).toBeDefined();
+    expect(evicted).toHaveLength(16);
+    expect(walks).toBe(1);
+    // Least recently drawn first, the insertion order between equals.
+    expect(evicted.slice(0, 4)).toEqual(["e0", "e4", "e8", "e12"]);
+    expect(evicted.slice(-4)).toEqual(["e3", "e7", "e11", "e15"]);
+  });
+});
+
+describe("TextureCache without GPU memory", () => {
+  test("a page the GPU has no memory for is never used: entries out of view make room in the pages it has", () => {
+    const made: string[] = [];
+    let room = 2;
+    const cache = new TextureCache<string>(
+      {
+        create: (w, h) => (room-- > 0 ? (made.push(`+${w}x${h}`), `${w}x${h}#${room}`) : null),
+        delete: (t) => void made.push("-" + t),
+      },
+      { pageSize: 100, budget: Infinity, bytesPerPixel: 1, padding: 0 },
+    );
+    // Two pages of four entries each.
+    for (let i = 0; i < 8; i++) cache.add(`e${i}`, 50, 50, 1);
+    expect(cache.pages.length).toBe(2);
+    // A ninth at frame 10: no third page; the budget comes down to the two, and the oldest entry makes room.
+    const ninth = cache.tryAdd("e8", 50, 50, 10)!;
+    expect(ninth).toBeDefined();
+    expect(cache.pages.length).toBe(2);
+    expect(cache.pages).toContain(ninth.page);
+    expect(cache.refused).toBe(1);
+    expect(cache.budget).toBe(2 * 100 * 100);
+    expect(cache.get("e0")).toBeUndefined();
+    // Everything drawn in the last frames: no room now, and nothing in a page without memory.
+    for (const e of cache.entries.values()) e.used = 20;
+    expect(cache.tryAdd("e9", 50, 50, 20)).toBeUndefined();
+    expect(() => cache.add("e9", 50, 50, 20)).toThrow();
+    // Later, once they are out of view, it has its place.
+    expect(cache.pages).toContain(cache.tryAdd("e9", 50, 50, 30)!.page);
+    expect(made).toEqual(["+100x100", "+100x100"]);
+  });
+
+  test("the budget a refused page set is tried again after retryFrames, up to the one asked for", () => {
+    // Memory for one page while a video holds the rest, then for four.
+    let room = 1;
+    const cache = new TextureCache<string>(
+      { create: (w, h) => (room > 0 ? (room--, `${w}x${h}`) : null), delete: () => void room++ },
+      { pageSize: 100, budget: 4 * 100 * 100, bytesPerPixel: 1, padding: 0, retryFrames: 100 },
+    );
+    // A page of four entries drawn now; a fifth gets no page, and the budget comes down to one page.
+    for (let i = 0; i < 4; i++) cache.add(`a${i}`, 50, 50, 10);
+    expect(cache.tryAdd("b", 50, 50, 10)).toBeUndefined();
+    expect(cache.budget).toBe(100 * 100);
+    expect(cache.refused).toBe(1);
+    room += 3;
+    // Before retryFrames, the lowered budget holds: no page is asked for (the four are still drawn).
+    for (const e of cache.entries.values()) e.used = 50;
+    expect(cache.tryAdd("b", 50, 50, 50)).toBeUndefined();
+    expect(cache.pages.length).toBe(1);
+    // After it, the GPU is asked again: eight more fit, none of the four evicted.
+    for (const e of cache.entries.values()) e.used = 200;
+    for (let i = 0; i < 8; i++) expect(cache.tryAdd(`c${i}`, 50, 50, 200)).toBeDefined();
+    expect(cache.budget).toBe(4 * 100 * 100);
+    expect(cache.pages.length).toBe(3);
+    expect(cache.get("a0")).toBeDefined();
+    // The GPU refuses again: down again to what it holds.
+    room = 0;
+    for (const e of cache.entries.values()) e.used = 400;
+    expect(cache.tryAdd("e", 50, 50, 400)).toBeUndefined();
+    expect(cache.refused).toBe(2);
+    expect(cache.budget).toBe(3 * 100 * 100);
+  });
+
+  test("an entry of its own page waits for the memory a page emptied gives back", () => {
+    let room = 1;
+    const cache = new TextureCache<string>(
+      { create: (w, h) => (room > 0 ? (room--, `${w}x${h}`) : null), delete: () => void room++ },
+      { pageSize: 100, budget: Infinity, bytesPerPixel: 1, padding: 0 },
+    );
+    cache.add("a", 80, 80, 1);
+    // No memory for a second own page while "a" is drawn; once it is not, "a" goes and "b" has its page.
+    expect(cache.tryAdd("b", 80, 80, 2)).toBeUndefined();
+    const b = cache.tryAdd("b", 80, 80, 10)!;
+    expect(b.page.width).toBe(80);
+    expect(cache.get("a")).toBeUndefined();
   });
 });

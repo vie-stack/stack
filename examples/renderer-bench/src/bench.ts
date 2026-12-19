@@ -63,6 +63,10 @@ export interface Result {
   /** usedJSHeapSize at the end, when the browser exposes it. */
   heapBytes: number;
   gl: string;
+  /** webglcontextlost events since the page loaded (a GPU out of memory shows here). */
+  contextLost: number;
+  /** gl.getError() read once at the end of the run: 0, or the first error code since it was last read. */
+  glError: number;
 }
 
 /** A key whose focus change is not drawn yet: when it was due, handled, and done (microtasks included). */
@@ -130,6 +134,15 @@ const c: Counters = {
 
 type Proto = Record<string, (...args: unknown[]) => unknown>;
 
+// The event does not bubble, but a capture listener on window sees it on any canvas.
+let contextLost = 0;
+window.addEventListener("webglcontextlost", () => contextLost++, true);
+
+/** Context losses so far and the GL error flag (read once: it clears), for a run's result. */
+export function glHealth(): { contextLost: number; glError: number } {
+  return { contextLost, glError: context ? context.getError() : 0 };
+}
+
 function wrap(proto: Proto, name: string, before: (gl: WebGLRenderingContext, args: unknown[]) => void): void {
   const original = proto[name];
   if (typeof original !== "function") return;
@@ -144,6 +157,7 @@ const bytesPer = (gl: WebGLRenderingContext, format: number) =>
 
 function draw(gl: WebGLRenderingContext): void {
   c.draws++;
+  context = gl;
   // The first draw call after a focus change: the frame that shows it.
   if (c.undrawn.length) {
     const now = performance.now();
@@ -216,17 +230,25 @@ const getExtension = (g.WebGLRenderingContext!.prototype as Proto).getExtension!
   return ext;
 };
 
+// The context of the last draw call, and a function run right after an animation frame callback
+// that drew: the frame's pixels can still be read then (src/mixed/run.ts checks the content area).
+let context: WebGLRenderingContext | null = null;
+let afterFrame: ((gl: WebGLRenderingContext) => void) | null = null;
+const setAfterFrame = (fn: ((gl: WebGLRenderingContext) => void) | null) => void (afterFrame = fn);
+
 // Time spent in other requestAnimationFrame callbacks: the renderer's frames.
 let rafMs = 0;
 const nativeRaf = window.requestAnimationFrame.bind(window);
 window.requestAnimationFrame = (cb: FrameRequestCallback) =>
   nativeRaf((t) => {
     const s = performance.now();
+    const draws = c.draws;
     c.rafStart = s;
     try {
       cb(t);
     } finally {
       rafMs += performance.now() - s;
+      if (afterFrame && context && c.draws !== draws) afterFrame(context);
     }
   });
 
@@ -309,6 +331,7 @@ export async function run(name: string, script: Step[] = SCRIPT): Promise<Result
     firstFrameMs: round(c.firstDraw),
     settledMs: round(c.lastUpload),
     heapBytes: mem ? mem.usedJSHeapSize : 0,
+    ...glHealth(),
     gl: c.gl,
   };
 }
@@ -597,8 +620,11 @@ export function mounted(name: string): void {
   }
   // Back (a TV remote's Back key, Escape, Backspace) returns to the launcher.
   document.addEventListener("keydown", (e) => {
-    if (e.isTrusted && (e.keyCode === 10009 || e.keyCode === 461 || e.keyCode === 27 || e.keyCode === 8))
+    if (e.isTrusted && (e.keyCode === 10009 || e.keyCode === 461 || e.keyCode === 27 || e.keyCode === 8)) {
+      // Handled: a phone shell (Android's Back button) then keeps the app open.
+      e.preventDefault();
       location.href = "./index.html" + keepReport(location.search);
+    }
   });
 }
 
@@ -614,7 +640,7 @@ function keepReport(query: string): string {
  * on to `next` if given. `suffix` is added to the app's name ("-warm" for a second pass).
  */
 function report(name: string, r: Result | FocusResult, params: URLSearchParams, suffix: string, last: boolean): void {
-  // The page's name (tvstack, solidtv): the launcher and the collector key results by it.
+  // The page's name (viestack, solidtv): the launcher and the collector key results by it.
   const app = ((/(\w+)\.html/.exec(location.pathname) || [])[1] || name) + suffix;
   const renderer = (window as unknown as { __renderer?: { stats: { imageWorker: boolean } } }).__renderer;
   const text = JSON.stringify({
@@ -696,3 +722,19 @@ function fpsOverlay(): void {
 }
 
 (window as unknown as { __bench: unknown }).__bench = { run, runFocus, settled, mounted, counters: c };
+
+// For the mixed scene's run (src/mixed/run.ts).
+export {
+  c as counters,
+  setAfterFrame,
+  nativeRaf,
+  rafMs,
+  report,
+  box,
+  fpsOverlay,
+  keepReport,
+  pct,
+  round,
+  sleep,
+  sendKey,
+};

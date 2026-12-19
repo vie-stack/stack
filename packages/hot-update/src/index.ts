@@ -1,6 +1,6 @@
-// @tv-stack/hot-update: updates of a TV app's mini apps without a store release, as a plugin of the
-// @js-stack/micro host. Optional parts are subpaths: `@tv-stack/hot-update/js-crypto` (SHA-256 and
-// ECDSA P-256 in JavaScript, for engines without crypto.subtle) and `@tv-stack/hot-update/node`
+// @js-stack/hot-update: updates of a TV app's mini apps without a store release, as a plugin of the
+// @js-stack/micro host. Optional parts are subpaths: `@js-stack/hot-update/js-crypto` (SHA-256 and
+// ECDSA P-256 in JavaScript, for engines without crypto.subtle) and `@js-stack/hot-update/node`
 // (building and signing releases, the `hot-update` CLI; Node only).
 export { createHotUpdate, readUrl } from "./hot-update";
 export type { HotUpdate, HotUpdateOptions, HotUpdateStatus, Launch } from "./hot-update";

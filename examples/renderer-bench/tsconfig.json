@@ -3,7 +3,7 @@
   "compilerOptions": {
     "noEmit": true,
     "jsx": "preserve",
-    "jsxImportSource": "@tv-stack/renderer/solid",
+    "jsxImportSource": "@js-stack/renderer/solid",
     "types": ["vite/client"]
   },
   "include": ["src"]

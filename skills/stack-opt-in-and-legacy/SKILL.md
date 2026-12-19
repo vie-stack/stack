@@ -1,14 +1,14 @@
 ---
 name: stack-opt-in-and-legacy
-description: Keep tv-stack packages small and runnable on old TV engines - optional parts as subpath exports that the root entry never imports, the bundle-size check (scripts/size-check.mjs, scripts/size/*.ts, the baseline), and the Chromium 68 legacy check (scripts/legacy-check.mjs, LEGACY_POLYFILLS, the TV preset of microFederation). Use when adding a subpath or a dependency, when pnpm size or pnpm legacy fails, or when asked about which TV engines are supported.
+description: Keep vie-stack packages small and runnable on old TV engines - optional parts as subpath exports that the root entry never imports, the bundle-size check (scripts/size-check.mjs, scripts/size/*.ts, the baseline), and the Chromium 68 legacy check (scripts/legacy-check.mjs, LEGACY_POLYFILLS, the TV preset of microFederation). Use when adding a subpath or a dependency, when pnpm size or pnpm legacy fails, or when asked about which TV engines are supported.
 ---
 
 # Opt-in parts and old engines
 
 ## Opt-in: an app pays only for what it imports
 
-- Each optional part is a subpath export (`@js-stack/micro/solid`, `@tv-stack/hot-update/js-crypto`,
-  `@js-stack/api/auth`, `@js-stack/api/solid`, `@tv-stack/renderer/animation`,
+- Each optional part is a subpath export (`@js-stack/micro/solid`, `@js-stack/hot-update/js-crypto`,
+  `@js-stack/api/auth`, `@js-stack/api/solid`, `@js-stack/renderer/animation`,
   `@js-stack/player/youtube`), built from its own
   `src/<sub>.ts`. The root entry (`src/index.ts`) and the modules it imports never import a
   subpath. Types may be shared through a types-only file (`src/types.ts`).
@@ -33,18 +33,26 @@ and gzips it.
   hls.js, Shaka Player and the IMA SDK load from a URL at run time and are in no bundle. `plain-hot-update` is the host with
   `createHotUpdate`; `plain-renderer` a renderer with a few nodes; `plain-focus` the focus engine
   with a rail.
+- **Every app**: holds no module of `@vie-stack/cli` (`cli/dist/`): it is a devDependency whose
+  config and binary run in Node. It has no size app.
 - **Other apps**: the cost of one subpath over the plain app named in their first line
   (`// vs: plain-remote`), else `plain-host`.
 - **Every app** has a budget: it must not grow more than 1% (at least 8 bytes) past its size in
   `scripts/size-baseline.json`. An opt-in part that grows fails like a plain app; a new app has no
   baseline until `--write`.
 
+- **No app** holds a module of `@vie-stack/nativescript` (`NATIVESCRIPT`): it is the Apple TV host,
+  imported only by an app's `nativescript/` project, never by a web build.
+- `plain-native` is `@vie-stack/native`'s root (`isNativeApp`, the errors): it holds none of
+  `photos`, `share` or `pick` (in `OPT_IN`), and no other plain app holds anything of
+  `native/dist/`. `native-photos`, `native-share` and `native-pick` are each subpath over it.
+
 Adding an opt-in subpath:
 
 1. Add `scripts/size/<sub>.ts`: the plain app plus the subpath.
 2. Add its dist module to `OPT_IN` (micro's `solid`, `vite` and `polyfills`, hot-update's
    `js-crypto`, `node` and `node/*`, api's `auth` and `solid`, renderer's `animation`, `virtual`,
-   `stats`, `solid`, `solid/jsx-runtime` and `solid/nav`, focus's `repeat` and `memory` today).
+   `stats`, `image-url`, `dynamic-texture`, `backdrop`, `resize`, `subpixel`, `solid`, `solid/jsx-runtime` and `solid/nav`, focus's `repeat` and `memory` today).
 3. `pnpm build && node scripts/size-check.mjs --write` (its budget), then `pnpm size`.
 
 When an app grew on purpose: `node scripts/size-check.mjs --write`, commit
@@ -66,7 +74,8 @@ preset is generic by default: an app opts in to the TV output with
   code avoids built-ins newer than Chromium 68 altogether.
 
 `pnpm legacy` (`scripts/legacy-check.mjs`, after `pnpm build`) reads every `.js` in
-`packages/*/dist` (but `NODE_ONLY` modules: `dist/vite.js`, `dist/node.js`, `dist/node/`) and
+`packages/*/dist` (but `NODE_ONLY` modules: `dist/vite.js`, `dist/node.js`, `dist/node/`,
+`dist/webpack.js`, `dist/webpack-loader.js`) and
 `examples/*/dist` (the host's `dist/builtin/` included: the built-in copy of the mini app):
 
 - parses it as ES2020 and rejects optional chaining and `??` (the ES2020 parser rejects top-level

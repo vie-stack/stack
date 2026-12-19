@@ -1,5 +1,5 @@
-// @tv-stack/focus/repeat: held keys and long presses on top of the focus engine. Import it from
-// "@tv-stack/focus/repeat"; the root entry never imports it.
+// @vie-stack/focus/repeat: held keys and long presses on top of the focus engine. Import it from
+// "@vie-stack/focus/repeat"; the root entry never imports it.
 import type { FocusEngine } from "./engine";
 import { isDirection, keyAction, type Action, type KeyLike, type KeyMap } from "./keys";
 

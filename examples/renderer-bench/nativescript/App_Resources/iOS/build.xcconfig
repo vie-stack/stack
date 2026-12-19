@@ -1,0 +1,2 @@
+// The CLI reads DEVELOPMENT_TEAM from this file for a tvOS build too.
+IPHONEOS_DEPLOYMENT_TARGET = 16.0;

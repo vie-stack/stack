@@ -6,7 +6,7 @@ description: Work on @js-stack/micro - the Module Federation host API (createMic
 # @js-stack/micro
 
 Read `AGENTS.md` and `packages/micro/README.md` (the user docs) first. The long form of those
-docs is https://tv-stack.github.io/micro/.
+docs is https://vie-stack.github.io/micro/.
 
 ## Where things are
 
@@ -45,12 +45,12 @@ Rules when changing it:
   `refused` does) and restore it in `toMicroError`.
 - ES module remotes are loaded with `import()`: `createScript` does not run for them and the
   remote's other chunks pass no hook. Say so if a change relies on seeing every file.
-  `@tv-stack/hot-update` loads every chunk from verified `blob:` URLs for that reason; a change to
+  `@js-stack/hot-update` loads every chunk from verified `blob:` URLs for that reason; a change to
   the hooks it uses (`beforeLoadApp`, `fetch`, `loadEntry`, `createScript`, `createLink`) needs
   its tests and `pnpm example:check` to pass (see the `stack-hot-update` skill).
 - A new option, hook, error code or default goes into `packages/micro/README.md` (the tables) in
   the same PR, and into the matching docs pages (`docs/{en,vi}/micro/` in
-  `tv-stack/tv-stack.github.io`; see the `stack-docs` skill).
+  `vie-stack/vie-stack.github.io`; see the `stack-docs` skill).
 
 ## The preset (`./vite`)
 
@@ -82,7 +82,7 @@ pnpm build && pnpm example:check                 # the production build in headl
 pnpm --filter "./examples/*" --parallel preview  # serve the production build yourself
 ```
 
-The host loads hello through `@tv-stack/hot-update` by default; open
+The host loads hello through `@js-stack/hot-update` by default; open
 http://localhost:5180/?direct to load it from the mini app's own server with micro alone. The
 examples import the packages from their `dist`: after changing a package, rebuild it (`pnpm dev`
 does) before looking at the example. Vite configs compile Solid JSX with `solidJsx`

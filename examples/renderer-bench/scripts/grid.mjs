@@ -1,5 +1,5 @@
 // Runs grid.html (1000 posters, 6 per line, D-pad focus) in headless Chrome, with every card made
-// (?mode=all) and with @tv-stack/renderer/virtual (?mode=virtual), and writes results/grid.json and
+// (?mode=all) and with @js-stack/renderer/virtual (?mode=virtual), and writes results/grid.json and
 // results/grid.md: JS heap after a garbage collection (after the grid is up, and after the run),
 // nodes and cards in the tree, quads in the draw order, texture memory, first frame, and frame times while the focus moves
 // down 40 lines and back (a key every 120 ms, scrolls of 200 ms), the median of the runs.

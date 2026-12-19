@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Tizen (Samsung TV) config.xml of a store package that runs hot updates (@tv-stack/hot-update).
+  Tizen (Samsung TV) config.xml of a store package that runs hot updates (@js-stack/hot-update).
   Replace: the ids, the name, the version, and https://cdn.example.com with your CDN's origin.
   Use the CSP the CLI's csp command prints for your CDN and your built index.html (here without
   the inline-script hash it adds to script-src).

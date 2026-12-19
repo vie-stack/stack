@@ -1,6 +1,6 @@
-// @tv-stack/renderer/animation: tweens (in milliseconds) and springs on x, y, scale and alpha,
+// @js-stack/renderer/animation: tweens (in milliseconds) and springs on x, y, scale and alpha,
 // driven by the renderer's frame loop (frames run only while something moves). Import it from
-// "@tv-stack/renderer/animation".
+// "@js-stack/renderer/animation".
 import type { Node } from "./node";
 import type { Renderer } from "./renderer";
 
@@ -26,6 +26,15 @@ export interface TweenOptions {
   delay?: number;
   /** Default `easings.easeOut`. */
   easing?: Easing;
+  /**
+   * The most time, in ms, one frame moves it on. After a long frame (a page of images decoding, a
+   * busy main thread) it moves as far as `maxStep` ms would, and the rest follows a little later:
+   * the next frame shows no jump. Off by default (the tween keeps to the clock); 34 is two frames
+   * at 60 Hz. The cap follows the device: a frame is capped only when it is also longer than twice
+   * the recent frames' average, so on a device whose every frame is long the animation keeps to the
+   * clock instead of running in slow motion.
+   */
+  maxStep?: number;
 }
 
 /** Options of a spring. */
@@ -38,6 +47,13 @@ export interface SpringOptions {
   mass?: number;
   /** It stops when it is this close and this slow. Default 0.01. */
   precision?: number;
+  /** The most time, in ms, one frame moves it on, as `TweenOptions.maxStep` (which follows the device). Default 100 (fixed). */
+  maxStep?: number;
+  /**
+   * False: it never passes its target. A spring that would go past it (one still fast from an
+   * earlier target) stops there instead. Default true.
+   */
+  overshoot?: boolean;
 }
 
 /** A running animation. */
@@ -81,6 +97,11 @@ interface Track {
   damping: number;
   mass: number;
   precision: number;
+  overshoot: boolean;
+  // The longest frame step in ms (0: none for a tween), whether it follows the device (maxStep given),
+  // and the time of the last frame.
+  cap: number;
+  adapt: boolean;
   last: number;
   done: () => void;
 }
@@ -101,6 +122,12 @@ export function createAnimator(renderer: Renderer): Animator {
     return -1;
   };
 
+  // The recent frames' average interval (0 until a frame is seen) and the last frame's time (-1 after idle).
+  let pace = 0;
+  let lastTick = -1;
+  // A track's cap this frame: with maxStep, never under twice the recent frames' average.
+  const capOf = (k: Track) => (k.adapt ? Math.max(k.cap, 2 * pace) : k.cap);
+
   function tick(t: number): boolean {
     for (let i = 0; i < tracks.length; i++) {
       const k = tracks[i]!;
@@ -108,6 +135,9 @@ export function createAnimator(renderer: Renderer): Animator {
       let end = false;
       if (k.duration >= 0) {
         if (k.start < 0) k.start = t;
+        // A frame later than the cap moves it as if only `cap` ms had passed.
+        else if (k.cap && t - k.last > capOf(k)) k.start += t - k.last - capOf(k);
+        k.last = t;
         const p = k.duration > 0 ? (t - k.start - k.delay) / k.duration : 1;
         if (p < 0) continue;
         end = p >= 1;
@@ -121,17 +151,23 @@ export function createAnimator(renderer: Renderer): Animator {
       } else {
         // Semi-implicit Euler in steps of at most 1/120 s.
         if (k.last < 0) k.last = t - 16;
-        let dt = Math.min(0.1, (t - k.last) / 1000);
+        let dt = Math.min(capOf(k) / 1000, (t - k.last) / 1000);
         k.last = t;
         let x = (k.node as unknown as Record<string, number>)[k.prop]!;
-        while (dt > 0) {
+        let passed = false;
+        while (dt > 0 && !passed) {
           const h = Math.min(dt, 1 / 120);
           const force = -k.stiffness * (x - k.to) - k.damping * k.velocity;
           k.velocity += (force / k.mass) * h;
-          x += k.velocity * h;
+          const next = x + k.velocity * h;
+          // Without overshoot, a step that goes past the target stops on it.
+          passed = !k.overshoot && (next - k.to) * (x - k.to) < 0;
+          x = passed ? k.to : next;
           dt -= h;
         }
-        end = Math.abs(x - k.to) < k.precision && Math.abs(k.velocity) < k.precision;
+        // A step that left the numbers (a velocity carried from a NaN) ends on the target: never ending, it
+        // would ask for a frame every vsync for good.
+        end = passed || !isFinite(x) || (Math.abs(x - k.to) < k.precision && Math.abs(k.velocity) < k.precision);
         value = end ? k.to : x;
       }
       (k.node as unknown as Record<string, number>)[k.prop] = value;
@@ -140,14 +176,18 @@ export function createAnimator(renderer: Renderer): Animator {
         k.done();
       }
     }
+    // The average follows the frames after this one's caps were read, so a long frame is capped first.
+    const gap = lastTick < 0 ? 0 : t - lastTick;
+    if (gap > 0 && gap < 1000) pace = pace ? pace + (gap - pace) * 0.2 : gap;
     ticking = tracks.length > 0;
+    lastTick = ticking ? t : -1;
     return ticking;
   }
 
   function add(
     node: Node,
     to: Partial<Record<AnimatedProp, number>>,
-    make: (prop: AnimatedProp, from: number, to: number, velocity: number) => Track,
+    make: (prop: AnimatedProp, from: number, to: number, velocity: number, last: number) => Track,
     keep: boolean,
   ): Animation {
     const promises: Promise<void>[] = [];
@@ -155,8 +195,11 @@ export function createAnimator(renderer: Renderer): Animator {
     for (const key in to) {
       const prop = key as AnimatedProp;
       const value = to[prop]!;
+      // A target that is not a number (a size divided by 0) is not animated: a spring would never settle.
+      if (!isFinite(value)) continue;
       const i = find(node, prop);
       let velocity = 0;
+      let last = -1;
       const from = (node as unknown as Record<string, number>)[prop]!;
       if (keep && (i >= 0 ? tracks[i]!.to === value && tracks[i]!.duration >= 0 : from === value)) {
         // Already going there (or there): the running tween goes on, as a CSS transition does
@@ -171,12 +214,13 @@ export function createAnimator(renderer: Renderer): Animator {
       }
       if (i >= 0) {
         velocity = tracks[i]!.velocity;
+        last = tracks[i]!.last;
         tracks[i]!.done();
         tracks.splice(i, 1);
       }
       let done!: () => void;
       promises.push(new Promise<void>((r) => (done = r)));
-      const track = make(prop, from, value, velocity);
+      const track = make(prop, from, value, velocity, last);
       track.done = done;
       tracks.push(track);
       mine.push(track);
@@ -213,6 +257,9 @@ export function createAnimator(renderer: Renderer): Animator {
     damping: 26,
     mass: 1,
     precision: 0.01,
+    overshoot: true,
+    cap: 0,
+    adapt: false,
     last: -1,
     done: () => {},
   });
@@ -227,6 +274,8 @@ export function createAnimator(renderer: Renderer): Animator {
           k.duration = Math.max(0, options.duration);
           k.delay = options.delay || 0;
           k.easing = options.easing || easings.easeOut;
+          k.cap = options.maxStep || 0;
+          k.adapt = !!options.maxStep;
           return k;
         },
         true,
@@ -236,14 +285,20 @@ export function createAnimator(renderer: Renderer): Animator {
       return add(
         node,
         to,
-        (prop, from, value, velocity) => {
+        (prop, from, value, velocity, last) => {
           const k = base(node, prop, from, value);
           k.duration = -1;
           k.velocity = velocity;
+          // Sent on while it runs: its next frame moves it by the time since the last one, as if it had
+          // not been replaced (a key each frame on a slow device would otherwise run it in slow motion).
+          k.last = last;
           if (options.stiffness) k.stiffness = options.stiffness;
           if (options.damping) k.damping = options.damping;
           if (options.mass) k.mass = options.mass;
           if (options.precision) k.precision = options.precision;
+          k.cap = options.maxStep || 100;
+          k.adapt = !!options.maxStep;
+          k.overshoot = options.overshoot !== false;
           return k;
         },
         false,

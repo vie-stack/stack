@@ -1,7 +1,7 @@
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { webCrypto, type PublicKeyJwk } from "@tv-stack/hot-update";
-import { jsCrypto, sha256, verifyP256 } from "@tv-stack/hot-update/js-crypto";
+import { webCrypto, type PublicKeyJwk } from "@js-stack/hot-update";
+import { jsCrypto, sha256, verifyP256 } from "@js-stack/hot-update/js-crypto";
 
 function nodeKey() {
   const pair = generateKeyPairSync("ec", { namedCurve: "P-256" });
