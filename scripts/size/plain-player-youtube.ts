@@ -3,10 +3,7 @@
 import { createPlayer } from "@js-stack/player";
 import { youtube } from "@js-stack/player/youtube";
 
-const player = createPlayer(document.body, {
-  source: { provider: "youtube", id: "dQw4w9WgXcQ" },
-  providers: [youtube],
-});
+const player = createPlayer(document.body).use(youtube()).load({ provider: "youtube", id: "dQw4w9WgXcQ" });
 player.on("error", (error) => void (document.title = error.code));
 addEventListener("keydown", (e) =>
   e.key === "Enter" ? player.toggle() : player.seekBy(e.key === "ArrowLeft" ? -10 : 10),

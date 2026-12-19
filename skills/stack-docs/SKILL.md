@@ -53,9 +53,10 @@ default, the `mobile`, `android` and `ios` options, the Android and iOS tools, d
 builds, Android signing from the environment, runs on emulators, simulators and phones, the
 plugins of `@vie-stack/native` with their API and platforms, the example, limits).
 
-player (`/player/`): one page, `index` (what it is, install, a YouTube and a TikTok example,
-remote keys, the capability table, old engines and limits), linking to the package README for
-the full reference.
+player (`/player/`): `index` (what it is, install, a YouTube and a TikTok example, remote keys,
+the capability table, old engines and limits), `streams` (mp4, hls, shaka with DRM) and `ads`
+(IMA: options, breaks, ad errors, what IMA does on a TV), linking to the package README for the
+full reference.
 
 nativescript (`/nativescript/`): one page, `index`, the Apple TV guide (what it is, versions, the
 `nativescript/` project beside `src/`, the boot file and the webpack config, the Siri Remote and

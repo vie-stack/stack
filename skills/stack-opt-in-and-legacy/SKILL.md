@@ -27,10 +27,11 @@ and gzips it.
   hold none of the host side (`HOST_SIDE`: micro's host modules and all of hot-update), and
   `plain-host` nothing of hot-update, `plain-renderer` nothing of focus, `plain-focus` nothing of
   the renderer. `plain-api` (the `@js-stack/api` client alone) holds nothing of micro or
-  hot-update, and the other plain apps nothing of api. `plain-player-youtube` and `plain-player-tiktok`
-  are `@js-stack/player` with one provider each: the YouTube one holds nothing of `tiktok.js`, the
-  TikTok one nothing of `youtube.js`, both nothing of the other packages, and the other plain apps
-  nothing of the player. `plain-hot-update` is the host with
+  hot-update, and the other plain apps nothing of api. `plain-player-<provider>` (youtube, tiktok, mp4,
+  hls, shaka) is `@js-stack/player` with one plugin (`createPlayer(el).use(<provider>()).load(...)`): it holds no other provider's module and no
+  `ima.js` (only mp4, hls and shaka hold `video.js`), nothing of the other packages, and the other
+  plain apps nothing of the player. Only hls and shaka hold `script.js` (the script loader);
+  hls.js, Shaka Player and the IMA SDK load from a URL at run time and are in no bundle. `plain-hot-update` is the host with
   `createHotUpdate`; `plain-renderer` a renderer with a few nodes; `plain-focus` the focus engine
   with a rail.
 - **Every app**: holds no module of `@vie-stack/cli` (`cli/dist/`): it is a devDependency whose

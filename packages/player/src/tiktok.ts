@@ -1,7 +1,7 @@
 // @js-stack/player/tiktok: the TikTok provider, on TikTok's official embed player
 // (https://www.tiktok.com/player/v1/<id>) and its postMessage API.
 //   import { tiktok } from "@js-stack/player/tiktok";
-//   createPlayer(element, { source: "https://www.tiktok.com/@user/video/7234567890123456789", providers: [tiktok] });
+//   createPlayer(element).use(tiktok()).load("https://www.tiktok.com/@user/video/7234567890123456789");
 import { PlayerError } from "./errors";
 import type { PlayerErrorCode } from "./errors";
 import type { PlayerProvider, PlayerState } from "./types";
@@ -28,13 +28,17 @@ const URL_ID =
   /^(?:https?:)?\/\/(?:[\w-]+\.)?tiktok\.com\/(?:@[^/?#]+\/(?:video|photo)\/|player\/v1\/|embed\/(?:v2\/)?|v\/)(\d+)/;
 
 /**
- * The TikTok provider: TikTok's official embed player in an iframe
+ * The TikTok plugin: TikTok's official embed player in an iframe
  * (`https://www.tiktok.com/player/v1/<id>`), driven with its postMessage API. Reads
  * `tiktok.com/@user/video/<id>`, `/player/v1/<id>` and `/embed/v2/<id>` URLs, and takes a post id
  * as `{ provider: "tiktok", id }`. Short links (`vm.tiktok.com/...`) need a redirect to be read
  * first. The embed player cannot set the volume (only mute), and `start` is a seek once it is ready.
  */
-export const tiktok: PlayerProvider = {
+export function tiktok(): PlayerProvider {
+  return TIKTOK;
+}
+
+const TIKTOK: PlayerProvider = {
   name: "tiktok",
   label: "TikTok",
   capabilities: { volume: false, time: true, start: true, loop: true },
