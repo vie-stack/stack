@@ -974,7 +974,7 @@ it with `sdb`, starts it and collects the results:
    Options: `--profile <name>`, `--profiles <profiles.xml>` (where that profile is listed; by
    default the Tizen CLI's file, else the VS Code Tizen extension's), `--host <this computer's
 address>`, `--port <collector>`, `--package-only` (no TV: just
-   `dist-tizen/RendererBench.wgt`). `TIZEN_CLI` and `SDB` point at
+   `dist-tv/RendererBench.wgt`). `TIZEN_CLI` and `SDB` point at
    the tools when they are not in `~/tizen-studio`. When `sdb connect` fails, Developer Mode is
    off or has another Host PC IP.
 

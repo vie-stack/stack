@@ -40,10 +40,11 @@ const groups = [
   { name: "lightning-renderer", test: /@lightningjs[\\/]renderer/, priority: 1 },
 ];
 
-// BENCH_TIZEN=<page>: the build of one page for the packaged Tizen app (scripts/tizen.mjs). Its
-// files load from file: URLs, where module scripts may be refused: one classic script per page
-// (iife, no chunks), into dist-tizen/.
-const tizen = process.env.BENCH_TIZEN;
+// BENCH_TV=<page>: the build of one page for the packaged TV app (scripts/tizen.mjs,
+// scripts/webos.mjs). Its files load from file: URLs, where module scripts may be refused: one
+// classic script per page (iife, no chunks), into dist-tv/. BENCH_TARGET lowers the syntax for
+// older engines (chrome53 for webOS 4).
+const tvPage = process.env.BENCH_TV;
 const classicScripts = {
   name: "classic-scripts",
   transformIndexHtml: {
@@ -55,22 +56,48 @@ const classicScripts = {
   },
 };
 
+// Chromium 53 (webOS 4.x) refuses fetch() of file: URLs, which @lightningjs/renderer uses for its
+// SDF font and images: when fetch fails on a file: page, load the URL with XMLHttpRequest instead.
+// Engines whose fetch works (Tizen) never take this path.
+const FILE_FETCH = `(function () {
+  var f = window.fetch;
+  if (!f || location.protocol !== "file:") return;
+  window.fetch = function (url, init) {
+    return f(url, init).catch(function (e) {
+      var href = new URL(typeof url === "string" ? url : url.url, location.href).href;
+      if (href.indexOf("file:") !== 0) throw e;
+      return new Promise(function (resolve, reject) {
+        var x = new XMLHttpRequest();
+        x.open("GET", href);
+        x.responseType = "blob";
+        x.onload = function () { resolve(new Response(x.response, { status: 200 })); };
+        x.onerror = function () { reject(e); };
+        x.send();
+      });
+    });
+  };
+})();`;
+const fileFetch = {
+  name: "file-fetch",
+  transformIndexHtml: () => [{ tag: "script", children: FILE_FETCH, injectTo: "head-prepend" }],
+};
+
 export default defineConfig({
   base: "./",
   oxc: { jsx: "preserve" },
-  plugins: tizen ? [universalJsx, polyfills, classicScripts] : [universalJsx, polyfills],
+  plugins: tvPage ? [universalJsx, polyfills, fileFetch, classicScripts] : [universalJsx, polyfills],
   // @solidtv/solid ships .jsx that the plugin above compiles: keep it out of the pre-bundle.
   optimizeDeps: { exclude: ["@solidtv/solid"] },
   build: {
-    target: "chrome68",
-    manifest: !tizen,
-    outDir: tizen ? "dist-tizen" : "dist",
-    emptyOutDir: !tizen,
+    target: process.env.BENCH_TARGET || "chrome68",
+    manifest: !tvPage,
+    outDir: tvPage ? "dist-tv" : "dist",
+    emptyOutDir: !tvPage,
     // BENCH_PROFILE=1: readable function names in CPU profiles (sizes are measured without it).
     minify: !process.env.BENCH_PROFILE,
     rolldownOptions: {
-      input: tizen
-        ? { [tizen]: page(tizen) }
+      input: tvPage
+        ? { [tvPage]: page(tvPage) }
         : {
             index: page("index"),
             viestack: page("viestack"),
@@ -78,7 +105,7 @@ export default defineConfig({
             lightning: page("lightning"),
             grid: page("grid"),
           },
-      output: tizen ? { format: "iife", codeSplitting: false } : { codeSplitting: { groups } },
+      output: tvPage ? { format: "iife", codeSplitting: false } : { codeSplitting: { groups } },
     },
   },
   server: { port: 5190 },

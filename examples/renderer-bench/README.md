@@ -134,7 +134,17 @@ pnpm --filter example-renderer-bench tizen -- <TV_IP> --scene mixed --rows 30 --
 pnpm --filter example-renderer-bench tizen -- <TV_IP> --scene mixed --rows 30 --runs 5 --warm
 pnpm --filter example-renderer-bench tizen -- <TV_IP> --scene mixed --rows 30 --runs 5 --images real
 pnpm --filter example-renderer-bench tizen -- <TV_IP> --scene mixed --rows 30 --runs 5 --apps lightning
+pnpm --filter example-renderer-bench webos -- <DEVICE> --scene mixed --rows 30 --runs 5
+pnpm --filter example-renderer-bench webos -- <DEVICE> --scene mixed --rows 30 --runs 5 --warm
 ```
+
+`webos` is `tizen` for an LG webOS TV, with the same flags, writing `results/webos-<app>*.json` where `tizen` writes `results/tv-<app>*.json`: it packages the
+pages as an `.ipk` (`ares-package`), installs and starts it with `ares-install` and `ares-launch` on
+`<DEVICE>`, a TV registered with `ares-setup-device` (Developer Mode on, its key fetched with
+`ares-novacom --getkey`), and closes it between launches. The build is lowered to `chrome53` for
+the Chromium 53 of webOS 4.x (`--target` for another); `--inspect` prints the Web Inspector address
+of the app on the TV (`ares-inspect`). Both scripts share `scripts/tv.mjs`: the flags, the build
+into `dist-tv/` and the collector on port 5191, which the TV must reach.
 
 `--apps` picks the pages (`bench`: `viestack,viestack-all,solidtv,lightning` by default; `tizen`:
 `viestack,solidtv,lightning`, a different one first in each launch). `bench --merge` keeps the
@@ -207,6 +217,42 @@ TV, median of 5 launches:
 | home, warm               | ours      | 55.9 | 14      | 17.0 / 22.7          | 13         | 53.8          | 7.3          | 430              | -                           | 0.9 / 2.6               | -     |
 | home, warm               | solidtv   | 56.6 | 14      | 16.9 / 21.4          | 48         | 58.3          | 7.1          | 691              | -                           | 0.3 / 1.2               | -     |
 | home, warm               | lightning | 51.8 | 87      | 16.9 / 39.5          | 73         | 49.4          | 31.1         | 850              | -                           | 1.6 / 7.3               | -     |
+
+LG webOS TV (TV_KH: 55UM7300PTA, 2019, webOS 4.5, firmware 05.40.97, Chromium 53 engine,
+1920x1080), median of 5 launches of the packaged app (`webos -- <DEVICE> --apps viestack,solidtv`),
+both pages in each launch, in turn first; 0 keys off the script and 0 blank reads of the content
+area in every run of both pages. Lightning was not measured on LG yet (its page runs there: in a
+run stopped early it drew the mixed scene in 5 launches with 0 blank reads, and the home scene in 1). Measured on main at 2ba53ee (the 128 MB `imageBudget`
+of #19 included) with this script, so ours' texture and upload numbers are not those of the
+Samsung table above, which was measured before #19.
+
+| Run                      | Renderer | fps  | dropped | frame p50 / p95 (ms) | draw calls | textures (MB) | uploads (MB) | first frame (ms) | key to frame p50 / p95 (ms) | rAF work avg / p95 (ms) | nodes |
+| ------------------------ | -------- | ---- | ------- | -------------------- | ---------- | ------------- | ------------ | ---------------- | --------------------------- | ----------------------- | ----- |
+| mixed, cold              | ours     | 53.2 | 404     | 16.7 / 33.3          | 20         | 129.1         | 377.4        | 654              | 13.5 / 49.6                 | 4.6 / 12.0              | 274   |
+| mixed, cold              | solidtv  | 24.2 | 2413    | 16.7 / 133.3         | 43         | 126.6         | 180.7        | 1444             | 25.5 / 86.5                 | 5.5 / 14.3              | 418   |
+| mixed, warm              | ours     | 56.4 | 208     | 16.7 / 16.7          | 24         | 129.1         | 300.3        | 766              | 13.1 / 31.1                 | 3.6 / 9.3               | 274   |
+| mixed, warm              | solidtv  | 24.5 | 2375    | 16.7 / 133.3         | 43         | 126.6         | 106.7        | 1388             | 21.1 / 75.2                 | 4.6 / 12.2              | 418   |
+| mixed, every row made    | ours     | 54.9 | 308     | 16.7 / 16.7          | 19         | 229.8         | 230.5        | 1622             | 14.7 / 27.4                 | 7.3 / 14.8              | 1790  |
+| mixed, every row made    | solidtv  | 24.1 | 2429    | 16.7 / 133.3         | 43         | 115.5         | 194.4        | 2548             | 17.4 / 82.0                 | 5.6 / 13.7              | 2510  |
+| mixed, real-local images | ours     | 52.2 | 470     | 16.7 / 33.3          | 19         | 129.1         | 502.2        | 1037             | 13.3 / 53.9                 | 4.9 / 13.4              | 274   |
+| mixed, real-local images | solidtv  | 22.8 | 2542    | 16.7 / 133.3         | 42         | 121.5         | 237.2        | 1374             | 23.8 / 91.8                 | 6.5 / 18.6              | 418   |
+| mixed, real images (CDN) | ours     | 52.4 | 453     | 16.7 / 33.3          | 19         | 129.1         | 501.4        | 808              | 13.6 / 49.1                 | 4.8 / 12.9              | 274   |
+| mixed, real images (CDN) | solidtv  | 23.1 | 2482    | 16.7 / 133.3         | 42         | 138.1         | 232.9        | 2061             | 26.4 / 91.7                 | 6.3 / 17.9              | 418   |
+| home, cold               | ours     | 57.6 | 26      | 16.7 / 16.7          | 12         | 117.4         | 9.6          | 626              | -                           | 2.5 / 8.4               | -     |
+| home, cold               | solidtv  | 23.8 | 392     | 16.7 / 133.3         | 40         | 58.3          | 46.2         | 1241             | -                           | 5.1 / 15.9              | -     |
+
+- **solidtv holds about 24 fps on this TV in every mode, the home scene included**, with a frame
+  p95 of 133 ms and about 2,400 frames dropped in the mixed scene, against 52 to 56 fps and 200 to
+  470 dropped for ours. Its rAF work is 5 to 6 ms a frame, close to ours (4.6 to 7.3 ms), so the
+  time is not in the page's JavaScript.
+- **Ours** keeps a frame p50 of 16.7 ms everywhere and a p95 of 16.7 to 33.3 ms; key to frame p50
+  is 13 to 15 ms against 17 to 26 for solidtv, p95 27 to 54 against 75 to 92.
+- **Against the 2020 Samsung** (Chromium 69): ours drops more on the older LG (404 against 168
+  cold) and works about 3 times as long per frame (4.6 against 1.7 ms), but stays near 53 fps;
+  solidtv falls from 55 to 24 fps. First frames are slower on LG (654 against 506 ms for ours, 1444
+  against 749 for solidtv).
+- **Textures**: with the 128 MB budget ours holds 129 MB in the mixed scene (230 MB with every row
+  made) and uploads 377 MB cold; solidtv 127 MB and 181 MB.
 
 Desktop (headless Chrome, Apple M2; median of 3 runs, 5 for home):
 
