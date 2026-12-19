@@ -3,14 +3,14 @@
   "code": "toiladoong/linear-scroll 7ccc92f with the webOS scripts of PR #24 merged locally",
   "notes": [
     "Mixed scene, 30 rows, 5 launches per page; cold is the first pass after a launch, warm the second pass in the same launch.",
-    "tvstack-glide is tvstack.html?glide (default ?glide=90).",
+    "viestack-glide is viestack.html?glide (default ?glide=90).",
     "fpsP5 is 1000 / frame p95. slow33 / slow50 count frame gaps over 33.4 / 50 ms. worst lists the 5 longest gaps of one run.",
     "Chrome 53 has no long-task API and the protocol gives no GC events, so long tasks and GC are not listed."
   ],
   "mixed": {
     "generated": {
       "cold": {
-        "tvstack": {
+        "viestack": {
           "runs": 5,
           "fpsAvg": 52.52,
           "fpsP5": 30,
@@ -35,7 +35,7 @@
           "mismatches": 0,
           "worst": []
         },
-        "tvstack-glide": {
+        "viestack-glide": {
           "runs": 5,
           "fpsAvg": 53.27,
           "fpsP5": 30,
@@ -87,7 +87,7 @@
         }
       },
       "warm": {
-        "tvstack": {
+        "viestack": {
           "runs": 5,
           "fpsAvg": 56.58,
           "fpsP5": 60,
@@ -112,7 +112,7 @@
           "mismatches": 0,
           "worst": []
         },
-        "tvstack-glide": {
+        "viestack-glide": {
           "runs": 5,
           "fpsAvg": 56.77,
           "fpsP5": 60,
@@ -166,7 +166,7 @@
     },
     "realLocal": {
       "cold": {
-        "tvstack": {
+        "viestack": {
           "runs": 5,
           "fpsAvg": 53.74,
           "fpsP5": 30,
@@ -249,7 +249,7 @@
             }
           ]
         },
-        "tvstack-glide": {
+        "viestack-glide": {
           "runs": 5,
           "fpsAvg": 52.63,
           "fpsP5": 30,
@@ -405,7 +405,7 @@
         }
       },
       "warm": {
-        "tvstack": {
+        "viestack": {
           "runs": 5,
           "fpsAvg": 52.03,
           "fpsP5": 30,
@@ -488,7 +488,7 @@
             }
           ]
         },
-        "tvstack-glide": {
+        "viestack-glide": {
           "runs": 5,
           "fpsAvg": 53.02,
           "fpsP5": 30,
@@ -645,7 +645,7 @@
     "realLocal": {
       "hold": {
         "cold": {
-          "tvstack": {
+          "viestack": {
             "runs": 5,
             "fpsAvg": 36.2,
             "fpsP5": 15,
@@ -732,7 +732,7 @@
               }
             ]
           },
-          "tvstack-glide": {
+          "viestack-glide": {
             "runs": 5,
             "fpsAvg": 33.07,
             "fpsP5": 12,
@@ -892,7 +892,7 @@
           }
         },
         "warm": {
-          "tvstack": {
+          "viestack": {
             "runs": 5,
             "fpsAvg": 44.5,
             "fpsP5": 20,
@@ -983,7 +983,7 @@
               }
             ]
           },
-          "tvstack-glide": {
+          "viestack-glide": {
             "runs": 5,
             "fpsAvg": 45.21,
             "fpsP5": 20,
@@ -1137,7 +1137,7 @@
       },
       "tap": {
         "cold": {
-          "tvstack": {
+          "viestack": {
             "runs": 5,
             "fpsAvg": 49.09,
             "fpsP5": 30,
@@ -1224,7 +1224,7 @@
               }
             ]
           },
-          "tvstack-glide": {
+          "viestack-glide": {
             "runs": 5,
             "fpsAvg": 50.64,
             "fpsP5": 30,
@@ -1388,7 +1388,7 @@
           }
         },
         "warm": {
-          "tvstack": {
+          "viestack": {
             "runs": 5,
             "fpsAvg": 51.75,
             "fpsP5": 30,
@@ -1467,7 +1467,7 @@
               }
             ]
           },
-          "tvstack-glide": {
+          "viestack-glide": {
             "runs": 5,
             "fpsAvg": 52.41,
             "fpsP5": 30,
@@ -1625,7 +1625,7 @@
       },
       "hold-allrows": {
         "cold": {
-          "tvstack": {
+          "viestack": {
             "runs": 5,
             "fpsAvg": 47.57,
             "fpsP5": 30,
@@ -1704,7 +1704,7 @@
               }
             ]
           },
-          "tvstack-glide": {
+          "viestack-glide": {
             "runs": 5,
             "fpsAvg": 48.67,
             "fpsP5": 30,
@@ -1868,7 +1868,7 @@
           }
         },
         "warm": {
-          "tvstack": {
+          "viestack": {
             "runs": 5,
             "fpsAvg": 57.75,
             "fpsP5": 60,
@@ -1959,7 +1959,7 @@
               }
             ]
           },
-          "tvstack-glide": {
+          "viestack-glide": {
             "runs": 5,
             "fpsAvg": 58.56,
             "fpsP5": 60,
@@ -2099,7 +2099,7 @@
     "cdn": {
       "hold": {
         "cold": {
-          "tvstack": {
+          "viestack": {
             "runs": 3,
             "fpsAvg": 31.76,
             "fpsP5": 12,
@@ -2186,7 +2186,7 @@
               }
             ]
           },
-          "tvstack-glide": {
+          "viestack-glide": {
             "runs": 3,
             "fpsAvg": 32.39,
             "fpsP5": 15,
@@ -2352,7 +2352,7 @@
       },
       "tap": {
         "cold": {
-          "tvstack": {
+          "viestack": {
             "runs": 3,
             "fpsAvg": 46.95,
             "fpsP5": 30,
@@ -2443,7 +2443,7 @@
               }
             ]
           },
-          "tvstack-glide": {
+          "viestack-glide": {
             "runs": 3,
             "fpsAvg": 49.06,
             "fpsP5": 30,
@@ -3178,9 +3178,9 @@
     "query": "scene=mixed&rows=30&images=real-local",
     "reps": 3,
     "pages": {
-      "tvstack": {
+      "viestack": {
         "site": {
-          "file": "tvstack-0Wn3_T-l.js",
+          "file": "viestack-0Wn3_T-l.js",
           "line": 44,
           "col": 58600
         },

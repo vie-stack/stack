@@ -83,6 +83,32 @@ Other folders:
   builds it as static files for Chrome 53 engines (webOS 4.5: one classic script, `BENCH_TARGET`
   and `BENCH_OUT` in `vite.config.js`) into `dist-glide/` (git-ignored) and checks that script.
   Built by `pnpm build`, not run in CI.
+- `examples/renderer-bench/nativescript`: the bench's home screen (`src/viestack/main.tsx`, unchanged)
+  on Apple TV, a NativeScript project through `@vie-stack/nativescript`: `app/app.ts` (`runTvApp`),
+  `webpack.config.js` (`withVieStack`, `public/` copied into the app), `App_Resources/`. It is its
+  own pnpm root (`pnpm-workspace.yaml`: hoisted `node_modules`, the canvas packages pinned to one
+  alpha, `webpack` 5.111.0, its own `pnpm-lock.yaml`) and links the workspace packages' `dist`:
+  the repository's install, build and CI never touch it. `pnpm bundle` there runs the webpack
+  build alone (no Xcode); `ns build tvos` and `ns run tvos` need Xcode.
+- `examples/renderer-bench/desktop`: the bench's home screen (`src/`, unchanged) as a desktop app
+  for macOS, Windows and Linux, a Tauri 2 project through `tvs` (`examples/renderer-bench/tvs.config.ts`,
+  its `desktop` section): `src-tauri/` with the minimal `main.rs` and `Cargo.toml` that
+  `tvs init desktop` wrote (`license = "AGPL-3.0-only"`, checked by `pnpm license:check`),
+  `Cargo.lock`, the icons, and `tauri.conf.json`, which `tvs` writes from the config on every
+  desktop build and run (Prettier ignores it). `@tauri-apps/cli` is a devDependency of the bench.
+  Rust's output (`src-tauri/target/`) and the packages (`dist-tv/`) are git-ignored. Not built or
+  run in CI: `tvs build desktop` and `tvs run desktop` need Rust. With `plugins` in the bench's config,
+  the desktop project also gets the three plugins of `@vie-stack/native` (a devDependency of the bench).
+- `examples/renderer-bench/mobile`: the bench's home screen (`src/`, unchanged) as an Android and
+  iOS app, a Tauri 2 project through `tvs` (the `mobile`, `android`, `ios` and `plugins` sections of
+  `examples/renderer-bench/tvs.config.ts`): `src-tauri/` as `tvs init mobile` wrote it (the template
+  of the desktop one: `lib.rs`, `main.rs`, `license = "AGPL-3.0-only"`), `Cargo.lock`, the icons
+  (phone ones included), and the files `tvs` writes on every phone build and run (`tauri.conf.json`,
+  `Info.ios.plist`, `src/plugins.rs`, `capabilities/tvs.json`, the plugin lines of `Cargo.toml`).
+  The Android Studio and Xcode projects (`src-tauri/gen/`) and Rust's output are git-ignored. The
+  bench pages call `preventDefault()` on the Back keys they handle, so Android's Back button stays
+  in the app. CI builds its debug APK (Ubuntu) and its iOS simulator app (macOS; started on a
+  simulator, the screenshot kept as an artifact).
 - `scripts/size-check.mjs`, `scripts/size/*.ts`, `scripts/size-baseline.json`: the bundle-size check.
 - `scripts/legacy-check.mjs`: the Chromium 68 check of the built JavaScript.
 - `scripts/example-check.mjs`: runs the built example in headless Chrome.
