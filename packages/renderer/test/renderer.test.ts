@@ -836,6 +836,46 @@ describe("translate layers", () => {
     expect(r.onScreen()).toEqual([{ x: 510, y: 710 }]);
   });
 
+  test("a layer that moves along one axis stays on whole pixels across it", () => {
+    const { renderer, layer, x, offsets } = scene();
+    layer.y = 10.4;
+    renderer.flush();
+    renderer.flush();
+    expect(offsets()[1]).toBe(10);
+    // A line of text that runs sideways: no blur and no shift of its height.
+    for (let i = 1; i <= 4; i++) {
+      layer.x = -0.4 * i;
+      renderer.flush();
+      expect(x()).toBeCloseTo(-0.4 * i, 5);
+      expect(offsets()[1]).toBe(10);
+    }
+  });
+
+  test("a new layer is on whole pixels from its first frame", () => {
+    const { renderer, offsets } = scene();
+    const late = renderer.createNode({ x: 5.4, y: 20.6, layer: true });
+    late.insert(renderer.createNode({ w: 10, h: 10, color: 0xffffffff }));
+    renderer.root.insert(late);
+    renderer.flush();
+    expect([offsets()[2], offsets()[3]]).toEqual([5, 21]);
+  });
+
+  test("a layer that starts to move in a still one goes on from where its content rested", () => {
+    const { renderer, layer, offsets } = scene();
+    layer.y = 10.4;
+    const inner = renderer.createNode({ x: 0, y: 0.4, layer: true });
+    inner.insert(renderer.createNode({ w: 10, h: 10, color: 0xffffffff }));
+    layer.insert(inner);
+    renderer.flush();
+    renderer.flush();
+    // As a text at 0.4 in the outer layer is drawn: 10 + 0, not 10.4 + 0.4 rounded.
+    expect(offsets()[3]).toBe(10);
+    inner.x = -0.6;
+    renderer.flush();
+    expect(offsets()[2]).toBeCloseTo(-0.6, 5);
+    expect(offsets()[3]).toBe(10);
+  });
+
   test("a layer that jumps between pixels is on whole pixels once it holds still", () => {
     const { renderer, layer, x } = scene();
     // The first frame placed it at 0: a jump to a new place is one move, then it holds still.

@@ -181,7 +181,8 @@ that scrolls up and down, a rail's content (the virtual list's content is a laye
 - A layer that moves is drawn where it is, to a fraction of a canvas pixel, so a slow scroll (a
   glide slowing down, the end of an ease) moves by even steps instead of whole-pixel ones (1, 0, 1,
   0). Once it holds still for a frame it is drawn on whole canvas pixels, so its text is sharp (with
-  [`subpixel`](#js-stackrenderersubpixel) it stays where it is).
+  [`subpixel`](#js-stackrenderersubpixel) it stays where it is). Each axis on its own: a layer that
+  only moves sideways (a line of text that runs) keeps its height on a whole pixel.
 - 63 layers can be active at once (the GPU's uniform space); a layer past that acts as a plain
   node until an index comes free, and then takes it: what it holds is written again in its space.
   Layers nest.
@@ -1000,7 +1001,7 @@ it with `sdb`, starts it and collects the results:
    Options: `--profile <name>`, `--profiles <profiles.xml>` (where that profile is listed; by
    default the Tizen CLI's file, else the VS Code Tizen extension's), `--host <this computer's
 address>`, `--port <collector>`, `--package-only` (no TV: just
-   `dist-tizen/RendererBench.wgt`). `TIZEN_CLI` and `SDB` point at
+   `dist-tv/RendererBench.wgt`). `TIZEN_CLI` and `SDB` point at
    the tools when they are not in `~/tizen-studio`. When `sdb connect` fails, Developer Mode is
    off or has another Host PC IP.
 

@@ -12,6 +12,7 @@
     "bench": "node scripts/bench.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "tizen": "node scripts/tizen.mjs",
+    "webos": "node scripts/webos.mjs",
     "tv-capture": "node scripts/tv-capture.mjs",
     "capture": "node scripts/capture.mjs",
     "focus": "node scripts/focus.mjs",

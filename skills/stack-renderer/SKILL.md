@@ -23,8 +23,9 @@ create its canvas through `document`.
   `shiftSlot` and `release` call `see()` with the quad's old and new bounds plus its layer's
   offset; `rebuild` hashes the on-screen slots of the new order; a change of a layer's offset
   counts. A layer that moved this frame has its exact (fractional) canvas offset; one that holds
-  still (`exact` unchanged) or was just placed is rounded, and `unrounded` keeps one more frame
-  coming to round a layer that stopped between pixels (`roundLayers`). On a TV every presented frame costs (below), so keep new changes going through
+  still or was just placed is rounded, each axis on its own (`layerOrigin`: a line that runs sideways
+  keeps its height on a whole pixel), from where the layer around it is drawn. `unrounded` keeps one
+  more frame coming to round a layer that stopped between pixels. On a TV every presented frame costs (below), so keep new changes going through
   `see()` or setting `shown`.
 - The walks of every frame (`update`, `collect`, the batches of `rebuild`) use indexed `for` loops:
   `for...of` runs far slower on the TVs' old engines (Chromium 53 on webOS 4.5).
@@ -476,7 +477,7 @@ pnpm --filter example-renderer-bench tizen -- --package-only   # build and sign 
 pnpm --filter example-renderer-bench tizen -- <TV_IP>          # also sdb connect, install, run, collect
 ```
 
-`scripts/tizen.mjs` builds each page with `BENCH_TIZEN=<page>` (classic scripts: module scripts
+`scripts/tizen.mjs` builds each page with `BENCH_TV=<page>` (classic scripts: module scripts
 may be refused from the app's `file:` URLs), writes `config.xml`, an icon and `bench-config.js`
 (the collector's address, auto-run), signs with the active profile of
 `~/tizen-studio-data/profile/profiles.xml`, installs with `tizen install` and starts the app with
@@ -494,9 +495,16 @@ the TVs whose DUIDs it lists: the script reads the TV's (`sdb shell 0 getduid`) 
 `tizen install` when the profile's certificate does not list it (pick another profile with
 `--profile`; `--profiles` when only the VS Code Tizen extension's `profiles.xml` lists it, which
 points the CLI's `profiles.path` at it for the signing step only). To check the packaged pages without a TV, open
-`dist-tizen/index.html` in Chrome started with `--allow-file-access-from-files`.
+`dist-tv/index.html` in Chrome started with `--allow-file-access-from-files`.
 
-To see inside a run on the TV (its tracing returns almost nothing; the Runtime domain works):
+On an LG webOS TV, `scripts/webos.mjs` does the same with the webOS CLI (`ares-package`, `ares-install`,
+`ares-launch`; the TV registered with `ares-setup-device`, `webos -- <DEVICE>`) and the same flags and
+results (in `results/webos-<app>*.json`); the build is lowered to `chrome53` (`BENCH_TARGET`, `--target`) since webOS 4.x runs
+Chromium 53. `--inspect` prints the app's Web Inspector address (`ares-inspect`). Both scripts share
+`scripts/tv.mjs`. When `ares-install` fails with `Unknown method "install" for category "/dev"`, the
+TV's Developer Mode is off or stale: check the Developer Mode app, then restart the TV.
+
+To see inside a run on a Tizen TV (its tracing returns almost nothing; the Runtime domain works):
 `sdb -s <TV>:26101 shell 0 was_kill tvstkbench.RendererBench`, then
 `sdb -s <TV>:26101 shell 0 debug tvstkbench.RendererBench` (prints `port: <n>`), then
 `sdb -s <TV>:26101 forward tcp:<free local port> tcp:<n>`; `http://127.0.0.1:<local>/json/list` gives
