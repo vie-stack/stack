@@ -1,6 +1,6 @@
 // @js-stack/player/youtube: the YouTube provider, on the official YouTube IFrame Player API.
 //   import { youtube } from "@js-stack/player/youtube";
-//   createPlayer(element, { source: "https://youtu.be/dQw4w9WgXcQ", providers: [youtube] });
+//   createPlayer(element).use(youtube()).load("https://youtu.be/dQw4w9WgXcQ");
 import { PlayerError } from "./errors";
 import type { PlayerErrorCode } from "./errors";
 import type { PlayerProvider, PlayerState } from "./types";
@@ -85,12 +85,16 @@ const URL_ID =
   /^(?:https?:)?\/\/(?:[\w-]+\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)\/(?:watch\?(?:[^#]*&)?v=|embed\/|shorts\/|live\/|v\/)?([\w-]{11})(?:[?&#/]|$)/;
 
 /**
- * The YouTube provider: the official IFrame Player API (`https://www.youtube.com/iframe_api`),
+ * The YouTube plugin: the official IFrame Player API (`https://www.youtube.com/iframe_api`),
  * loaded the first time a YouTube player is created. Reads `youtube.com/watch?v=`, `youtu.be/`,
  * `/embed/`, `/shorts/` and `/live/` URLs, and takes an 11-character video id (a TMDB trailer's
  * `key`) as `{ provider: "youtube", id }`.
  */
-export const youtube: PlayerProvider = {
+export function youtube(): PlayerProvider {
+  return YOUTUBE;
+}
+
+const YOUTUBE: PlayerProvider = {
   name: "youtube",
   label: "YouTube",
   capabilities: { volume: true, time: true, start: true, loop: true },

@@ -11,10 +11,14 @@
  *   which the embed itself does not report).
  * - `autoplay`: the browser blocked autoplay; start muted or call `play` after a key press.
  * - `playback`: the video failed while playing.
+ * - `drm`: the stream is encrypted and no license could be got (Shaka: no key system, a license
+ *   server error). Check the `drm` config.
+ * - `ad`: an ad failed (IMA: the SDK did not load, the ad tag failed, an ad did not play). Only in
+ *   `ad` events: content plays on.
  * - `unknown`: any other error the provider reported; `detail` holds its code.
  */
 export type PlayerErrorCode =
-  "source" | "load" | "not-found" | "not-embeddable" | "timeout" | "autoplay" | "playback" | "unknown";
+  "source" | "load" | "not-found" | "not-embeddable" | "timeout" | "autoplay" | "playback" | "drm" | "ad" | "unknown";
 
 /** An error of @js-stack/player. `error` events carry one; `createPlayer` throws one for a bad source. */
 export class PlayerError extends Error {

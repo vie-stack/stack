@@ -10,9 +10,12 @@
 //   plain-remote (a mini app's entry) must not contain the host side either. plain-api (the fetch
 //   client alone) must hold nothing of micro or hot-update, and the other plain apps nothing of api.
 //   plain-renderer holds nothing of focus, and plain-focus nothing of the renderer.
-//   plain-player-youtube holds nothing of the TikTok provider, plain-player-tiktok nothing of the
-//   YouTube one; the player apps hold nothing of the other packages, and the other apps nothing of
-//   the player. No app holds anything of @vie-stack/nativescript (the Apple TV host, imported only
+//   Each plain-player-<provider> (youtube, tiktok, mp4, hls, shaka) holds no module of another
+//   provider nor of ads (./ima), only the <video> ones hold the <video> base, and only hls and
+//   shaka the script loader; the player apps
+//   hold nothing of the other packages, and the other apps nothing of the player. hls.js, Shaka
+//   Player and the IMA SDK load from their URLs at run time: they are in no bundle.
+//   No app holds anything of @vie-stack/nativescript (the Apple TV host, imported only
 //   by an app's nativescript/ project).
 //   plain-native (@vie-stack/native's root: isNativeApp, the errors) holds none of its plugins'
 //   subpaths, and no other plain app holds anything of it.
@@ -42,6 +45,16 @@ const NATIVESCRIPT = /\/nativescript\/dist\//;
 // Growth of a plain app that still counts as noise: 1% of its baseline, at least 8 bytes.
 const NOISE = 0.01;
 const EXTERNAL = /^(solid-js|@solidjs|@module-federation|@tanstack)(\/|$)/;
+// A module of another player provider (or of ads, the <video> base or the script loader) than `provider`'s own.
+const playerLeak = (provider, m) => {
+  const hit = /\/player\/dist\/(youtube|tiktok|mp4|hls|shaka|ima|video|script)\.js$/.exec(m);
+  return (
+    !!hit &&
+    hit[1] !== provider &&
+    !(hit[1] === "video" && /^(mp4|hls|shaka)$/.test(provider)) &&
+    !(hit[1] === "script" && /^(hls|shaka)$/.test(provider))
+  );
+};
 
 async function measure(file) {
   const bundle = await rolldown({ input: dir + file, external: (id) => EXTERNAL.test(id), logLevel: "silent" });
@@ -89,8 +102,7 @@ for (const file of apps) {
         (name === "plain-api" && /\/(micro|hot-update)\/dist\//.test(m)) ||
         (name === "plain-renderer" && /\/focus\/dist\//.test(m)) ||
         (name === "plain-focus" && /\/renderer\/dist\//.test(m)) ||
-        (name === "plain-player-youtube" && m.endsWith("/player/dist/tiktok.js")) ||
-        (name === "plain-player-tiktok" && m.endsWith("/player/dist/youtube.js")) ||
+        (name.startsWith("plain-player-") && playerLeak(name.slice("plain-player-".length), m)) ||
         (name !== "plain-native" && /\/native\/dist\//.test(m)) ||
         (name.startsWith("plain-player") !== /\/player\/dist\//.test(m) && /\/packages\/[\w-]+\/dist\//.test(m)),
     );

@@ -15,17 +15,29 @@
     "min": 22234,
     "gzip": 8347
   },
+  "plain-player-hls": {
+    "min": 6690,
+    "gzip": 3126
+  },
+  "plain-player-mp4": {
+    "min": 5553,
+    "gzip": 2601
+  },
+  "plain-player-shaka": {
+    "min": 6602,
+    "gzip": 3049
+  },
   "plain-native": {
     "min": 409,
     "gzip": 286
   },
   "plain-player-tiktok": {
-    "min": 5056,
-    "gzip": 2390
+    "min": 5622,
+    "gzip": 2652
   },
   "plain-player-youtube": {
-    "min": 5285,
-    "gzip": 2486
+    "min": 5851,
+    "gzip": 2758
   },
   "plain-remote": {
     "min": 126,
@@ -74,6 +86,10 @@
   "js-crypto": {
     "min": 25797,
     "gzip": 10275
+  },
+  "player-ima": {
+    "min": 10121,
+    "gzip": 4289
   },
   "native-photos": {
     "min": 2583,

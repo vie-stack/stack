@@ -18,7 +18,9 @@ const ID = "6718335390845095173";
 
 function setup(options: Partial<PlayerOptions> = {}) {
   const container = document.createElement("div");
-  const player = createPlayer(container, { source: { provider: "tiktok", id: ID }, providers: [tiktok], ...options });
+  const player = createPlayer(container, { ...options })
+    .use(tiktok())
+    .load({ provider: "tiktok", id: ID });
   const frame = container.querySelector("iframe")!;
   const post = (data: unknown, origin = TIKTOK_ORIGIN, source: unknown = frameWindow) =>
     window.dispatchEvent(new MessageEvent("message", { data, origin, source: source as Window }));

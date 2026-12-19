@@ -78,14 +78,14 @@ test("creates the player with the options as playerVars and forwards commands", 
   (window as W).YT = { Player: FakeYTPlayer };
   const container = document.createElement("div");
   const player = createPlayer(container, {
-    source: "https://youtu.be/dQw4w9WgXcQ",
-    providers: [youtube],
     autoplay: true,
     controls: false,
     loop: true,
     start: 30.7,
     params: { cc_load_policy: 1 },
-  });
+  })
+    .use(youtube())
+    .load("https://youtu.be/dQw4w9WgXcQ");
   await vi.advanceTimersByTimeAsync(0);
   const yt = FakeYTPlayer.last;
   expect(yt.options.videoId).toBe("dQw4w9WgXcQ");
@@ -136,10 +136,9 @@ test("creates the player with the options as playerVars and forwards commands", 
 
 test("maps YouTube error codes to PlayerError codes", async () => {
   (window as W).YT = { Player: FakeYTPlayer };
-  const player = createPlayer(document.createElement("div"), {
-    source: { provider: "youtube", id: "dQw4w9WgXcQ" },
-    providers: [youtube],
-  });
+  const player = createPlayer(document.createElement("div"))
+    .use(youtube())
+    .load({ provider: "youtube", id: "dQw4w9WgXcQ" });
   await flush();
   const errors: PlayerError[] = [];
   player.on("error", (e) => errors.push(e));
@@ -160,10 +159,7 @@ test("maps YouTube error codes to PlayerError codes", async () => {
 test("a destroyed player never creates the YouTube player", async () => {
   (window as W).YT = { Player: FakeYTPlayer };
   const before = FakeYTPlayer.last;
-  createPlayer(document.createElement("div"), {
-    source: "https://youtu.be/dQw4w9WgXcQ",
-    providers: [youtube],
-  }).destroy();
+  createPlayer(document.createElement("div")).use(youtube()).load("https://youtu.be/dQw4w9WgXcQ").destroy();
   await flush();
   expect(FakeYTPlayer.last).toBe(before);
 });
