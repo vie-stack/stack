@@ -98,7 +98,7 @@ for (const file of apps) {
   if (name.startsWith("plain-")) {
     const leaked = r.modules.filter(
       (m) =>
-        (OPT_IN.test(m) && !(name === "plain-hot-update-tauri" && /\/hot-update\/dist\/tauri\.js$/.test(m))) ||
+        (OPT_IN.test(m) && !(name === "plain-hot-update-tauri" && m.endsWith("/hot-update/dist/tauri.js"))) ||
         (name === "plain-hot-update-tauri" &&
           /\/(micro\/dist\/|hot-update\/dist\/(hot-update|loader|store|select|index)\.js$)/.test(m)) ||
         (name === "plain-remote" && HOST_SIDE.test(m)) ||

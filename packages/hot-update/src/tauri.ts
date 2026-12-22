@@ -10,6 +10,10 @@ import type { AppChannelRelease, PublicKeyJwk } from "./types";
 
 export { compareVersions, decideAppUpdate } from "./app-select";
 export type { AppRollback, AppUpdateAction, NativeState } from "./app-select";
+export type { HotCrypto } from "./crypto";
+export { HotUpdateError } from "./errors";
+export type { HotUpdateErrorCode } from "./errors";
+export type { AppChannelRelease, AppRelease, PublicKeyJwk } from "./types";
 
 /**
  * The calls to the native side (the `hot-update` Tauri plugin). {@link tauriBridge} makes them
