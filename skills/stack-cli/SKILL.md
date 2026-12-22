@@ -139,7 +139,7 @@ crate of `@js-stack/hot-update` (`HOT_UPDATE_PLUGIN` in `src/node/tauri.ts`, thr
 `plugins::context(tauri::generate_context!())`; `src/plugins.rs` defines `context` (the identity
 without hot updates); an older `lib.rs` is patched, a changed one is refused with what to write.
 `tvs release --version <v> [--channel] [--rollout] [--kill-switch] [--key-id]`
-(`src/node/release.ts`) takes the built web app (`NOT_BUILT` without its entry) and signs it with the app's own `@js-stack/hot-update`
+(`src/node/release.ts`) runs the web build (not with `--skip-web`; `NOT_BUILT` without its entry) and signs it with the app's own `@js-stack/hot-update`
 (imported from its `node_modules`, not a dependency of the CLI) into `hotUpdate.out`. The private
 key comes from `HOT_UPDATE_PRIVATE_KEY` (the PEM) or `HOT_UPDATE_PRIVATE_KEY_FILE` only, never the
 config. Tests: `test/hot-update.test.ts`.

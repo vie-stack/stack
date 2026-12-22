@@ -174,13 +174,13 @@ both projects (its line in `Cargo.toml` and `src/plugins.rs`, `hot-update:defaul
 through `plugins::context`, which serves the active bundle. `tvs release` writes the bundle's
 release (see [Hot updates](#hot-updates)).
 
-| Option         | Default              | What it is                                                                                                                                        |
-| -------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `out`          | `"<outDir>/updates"` | The release folder `tvs release` writes (`files/`, `versions/`, `<channel>.json`). Keep it between releases.                                      |
-| `app`          | `id`                 | The app identifier the bundles are signed for (pass the same `app` to `createAppUpdate` when `desktop.identifier` or `mobile.identifier` differ). |
-| `minShell`     | none                 | The lowest native app version (`version` at a store release) that runs the bundles built now. Raise it when the native side changes.              |
-| `readyTimeout` | `15000`              | Milliseconds a new bundle has to call `markReady()` before it is rolled back.                                                                     |
-| `maxStarts`    | `2`                  | Launches of a new bundle without `markReady()` before the next launch rolls it back.                                                              |
+| Option         | Default              | What it is                                                                                                                                                                 |
+| -------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `out`          | `"<outDir>/updates"` | The release folder `tvs release` writes (`files/`, `versions/`, `<channel>.json`). Keep it between releases.                                                               |
+| `app`          | `id`                 | The app identifier the bundles are signed for (pass the same `app` to `createAppUpdate` when the native identifier, `desktop.identifier` or `mobile.identifier`, differs). |
+| `minShell`     | none                 | The lowest native app version (`version` at a store release) that runs the bundles built now. Raise it when the native side changes.                                       |
+| `readyTimeout` | `15000`              | Milliseconds a new bundle has to call `markReady()` before it is rolled back.                                                                                              |
+| `maxStarts`    | `2`                  | Launches of a new bundle without `markReady()` before the next launch rolls it back.                                                                                       |
 
 `tvs` checks the whole config before it runs anything and lists every problem at once.
 

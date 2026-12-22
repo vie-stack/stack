@@ -99,6 +99,11 @@ export interface AppUpdateOptions {
   apply?: "next-launch" | "now";
   /** The id for staged rollouts. Default: a random id made once and kept in `storage`. */
   deviceId?: string;
+  /**
+   * The app id the bundles are signed for. Default: the native app's identifier. Pass the one
+   * `tvs release` signs with (`hotUpdate.app`, else the config's `id`) when they differ.
+   */
+  app?: string;
   /** The crypto to verify with. Default: `crypto.subtle`. */
   crypto?: HotCrypto;
   /** Reads a URL's bytes. Default: `fetch` with `cache: "no-cache"`. */
@@ -177,7 +182,7 @@ const RELOADED = "js-stack-hot-update:reloaded";
  *
  * ```ts
  * const updates = createAppUpdate({
- *   url: "https://example.github.io/updates/",
+ *   url: "https://cdn.example.com/updates/",
  *   publicKeys: { "2026-01": { kty: "EC", crv: "P-256", x: "...", y: "..." } },
  * });
  * await updates.boot();
@@ -207,7 +212,7 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
     if (options.onStatus) options.onStatus(status);
     return status;
   };
-  const app = () => (state ? state.app : "");
+  const app = () => options.app || (state ? state.app : "");
   const err = (code: HotUpdateError["code"], message: string, cause?: unknown) =>
     new HotUpdateError(code, `App "${app()}": ${message}`, app(), cause);
 
@@ -295,8 +300,8 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
       } catch (error) {
         throw err("DOWNLOAD_FAILED", `the manifest ${url}${channel}.json could not be fetched.`, error);
       }
-      const release = await verifyAppManifest(text, { publicKeys: options.publicKeys, crypto, app: s.app, channel });
-      const seqKey = `js-stack-hot-update:${s.app}:${channel}:seq`;
+      const release = await verifyAppManifest(text, { publicKeys: options.publicKeys, crypto, app: app(), channel });
+      const seqKey = `js-stack-hot-update:${app()}:${channel}:seq`;
       const lastSeq = Number(storage.getItem(seqKey) || 0);
       if (release.seq < lastSeq) {
         throw err("STALE", `the manifest of channel "${channel}" is older (seq ${release.seq}) than one seen before.`);

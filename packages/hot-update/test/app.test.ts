@@ -317,6 +317,19 @@ describe("createAppUpdate", () => {
     expect(t.native.calls).toEqual([]);
   });
 
+  it("checks bundles against the app id given in place of the native identifier", async () => {
+    const t = await setup();
+    t.native.state.app = "dev.example.desktop";
+    const refused = createAppUpdate({ ...common(t), reload: () => undefined });
+    await refused.boot();
+    expect(refused.status()).toMatchObject({ state: "error", error: { code: "BAD_MANIFEST" } });
+    let reloads = 0;
+    const taken = createAppUpdate({ ...common(t), app: APP, reload: () => reloads++ });
+    void taken.boot();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(reloads).toBe(1);
+  });
+
   it("goes back to the built-in bundle when the channel points at it or the kill switch is on", async () => {
     const t = await setup({ version: "1.0.0", native: { active: "1.2.0", stored: ["1.2.0"] } });
     let reloads = 0;

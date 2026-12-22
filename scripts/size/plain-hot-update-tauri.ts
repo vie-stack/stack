@@ -4,7 +4,7 @@
 import { createAppUpdate } from "@js-stack/hot-update/tauri";
 
 const updates = createAppUpdate({
-  url: "https://example.github.io/updates/",
+  url: "https://cdn.example.com/updates/",
   publicKeys: { k1: { kty: "EC", crv: "P-256", x: "x", y: "y" } },
 });
 updates.boot().then(() => {

@@ -465,7 +465,7 @@ What the app does, in its entry, before it starts:
 import { createAppUpdate } from "@js-stack/hot-update/tauri";
 
 const updates = createAppUpdate({
-  url: "https://example.github.io/updates/",
+  url: "https://cdn.example.com/updates/",
   channel: "production",
   publicKeys: { default: { kty: "EC", crv: "P-256", x: "...", y: "..." } },
   bootTimeout: 5000,
@@ -509,25 +509,26 @@ and the app's context passed through `plugins::context`. On Tauri the copy is a 
 data (`<app data>/hot-update/bundles/<version>`, the choice in `boot.json`), not IndexedDB: the
 native side must serve it before any script runs.
 
-| Option        | Default             | What                                                                         |
-| ------------- | ------------------- | ---------------------------------------------------------------------------- |
-| `url`         | (required)          | The release folder: `<url><channel>.json`, `<url>files/...`.                 |
-| `channel`     | `"production"`      | The channel to follow.                                                       |
-| `publicKeys`  | (required)          | The public keys by key id.                                                   |
-| `bootTimeout` | `5000`              | How long `boot()` waits for a new bundle before the app starts.              |
-| `apply`       | `"next-launch"`     | What a later `check()` does with a new bundle: keep it, or `"now"` (reload). |
-| `deviceId`    | random, kept        | The id for staged rollouts.                                                  |
-| `crypto`      | `crypto.subtle`     | The crypto to verify with.                                                   |
-| `read`        | `fetch`, `no-cache` | Reads a URL's bytes.                                                         |
-| `native`      | Tauri's IPC         | The native side (tests pass a fake).                                         |
-| `onStatus`    | none                | Called with every status change.                                             |
+| Option        | Default               | What                                                                                                  |
+| ------------- | --------------------- | ----------------------------------------------------------------------------------------------------- |
+| `url`         | (required)            | The release folder: `<url><channel>.json`, `<url>files/...`.                                          |
+| `channel`     | `"production"`        | The channel to follow.                                                                                |
+| `publicKeys`  | (required)            | The public keys by key id.                                                                            |
+| `bootTimeout` | `5000`                | How long `boot()` waits for a new bundle before the app starts.                                       |
+| `apply`       | `"next-launch"`       | What a later `check()` does with a new bundle: keep it, or `"now"` (reload).                          |
+| `app`         | the native identifier | The app id the bundles are signed for; pass `tvs`'s `hotUpdate.app` (else its `id`) when they differ. |
+| `deviceId`    | random, kept          | The id for staged rollouts.                                                                           |
+| `crypto`      | `crypto.subtle`       | The crypto to verify with.                                                                            |
+| `read`        | `fetch`, `no-cache`   | Reads a URL's bytes.                                                                                  |
+| `native`      | Tauri's IPC           | The native side (tests pass a fake).                                                                  |
+| `onStatus`    | none                  | Called with every status change.                                                                      |
 
 Statuses: `idle`, `checking`, `downloading`, `up-to-date`, `ready` (stored, runs from the next
 launch), `applying` (the page reloads on it), `needs-store-update`, `not-in-rollout`, `rejected`,
 `killed`, `error` (codes as above: `BAD_MANIFEST`, `BAD_SIGNATURE`, `STALE`, `BAD_FILE`,
 `DOWNLOAD_FAILED`, `NO_CRYPTO`, `STORE_FAILED`).
 
-Host the release folder with CORS for the app's origin (`*` is simplest; GitHub Pages sends it).
+Host the release folder with CORS for the app's origin (`*` is simplest).
 An app with a Content-Security-Policy needs the host in `connect-src`. Nothing of a bundle is
 fetched by the webview from the host: every file is read by the page, checked, and served by the
 native side.
