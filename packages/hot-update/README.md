@@ -482,7 +482,9 @@ onFirstFrame(() => updates.markReady());
   bundle before the app has drawn anything, so this launch already runs it. The route is kept (the
   same address); in-memory state is not (nothing has started yet). All of it within `bootTimeout`
   (default 5 s): a check or download that takes longer goes on in the background, and its bundle
-  runs from the next launch (or at `applyNow()`).
+  runs from the next launch (or at `applyNow()`). The manifest itself has `checkTimeout` (default
+  1.5 s) of that time: on a slow or missing network the app starts with the bundle it has at once,
+  so a launch with nothing new waits only for the manifest, and never longer than `checkTimeout`.
 - **Next launches** start on the stored bundle with no download; the check still runs first and
   finds the version already there. **Offline**, the check fails at once and the app starts on the
   newest stored bundle, else the one built into the app.
@@ -510,19 +512,20 @@ and the app's context passed through `plugins::context`. On Tauri the copy is a 
 data (`<app data>/hot-update/bundles/<version>`, the choice in `boot.json`), not IndexedDB: the
 native side must serve it before any script runs.
 
-| Option        | Default               | What                                                                                                   |
-| ------------- | --------------------- | ------------------------------------------------------------------------------------------------------ |
-| `url`         | (required)            | The release folder: `<url><channel>.json`, `<url>files/...`.                                           |
-| `channel`     | `"production"`        | The channel to follow.                                                                                 |
-| `publicKeys`  | (required)            | The public keys by key id.                                                                             |
-| `bootTimeout` | `5000`                | How long `boot()` waits for a new bundle before the app starts.                                        |
-| `apply`       | `"next-launch"`       | What a later `check()` does with a new bundle: keep it, or `"now"` (reload).                           |
-| `app`         | the native identifier | The app id the bundles are signed for; pass `tvs`'s `hotUpdate.app` (else its `id`) when they differ.  |
-| `deviceId`    | random, kept          | The id for staged rollouts.                                                                            |
-| `crypto`      | `crypto.subtle`       | The crypto to verify with.                                                                             |
-| `read`        | `fetch`, `no-cache`   | Reads a URL's bytes.                                                                                   |
-| `native`      | Tauri's IPC           | The store: the native side, or `appIndexedDb()` (below) for IndexedDB when it fails; tests pass fakes. |
-| `onStatus`    | none                  | Called with every status change.                                                                       |
+| Option         | Default               | What                                                                                                   |
+| -------------- | --------------------- | ------------------------------------------------------------------------------------------------------ |
+| `url`          | (required)            | The release folder: `<url><channel>.json`, `<url>files/...`.                                           |
+| `channel`      | `"production"`        | The channel to follow.                                                                                 |
+| `publicKeys`   | (required)            | The public keys by key id.                                                                             |
+| `bootTimeout`  | `5000`                | How long `boot()` waits for a new bundle before the app starts.                                        |
+| `checkTimeout` | `1500`                | How long of that the manifest has; a later one lets the app start at once (the check goes on).         |
+| `apply`        | `"next-launch"`       | What a later `check()` does with a new bundle: keep it, or `"now"` (reload).                           |
+| `app`          | the native identifier | The app id the bundles are signed for; pass `tvs`'s `hotUpdate.app` (else its `id`) when they differ.  |
+| `deviceId`     | random, kept          | The id for staged rollouts.                                                                            |
+| `crypto`       | `crypto.subtle`       | The crypto to verify with.                                                                             |
+| `read`         | `fetch`, `no-cache`   | Reads a URL's bytes.                                                                                   |
+| `native`       | Tauri's IPC           | The store: the native side, or `appIndexedDb()` (below) for IndexedDB when it fails; tests pass fakes. |
+| `onStatus`     | none                  | Called with every status change.                                                                       |
 
 Statuses: `idle`, `checking`, `downloading`, `up-to-date`, `ready` (stored, runs from the next
 launch), `applying` (the page reloads on it), `needs-store-update`, `not-in-rollout`, `rejected`,

@@ -83,7 +83,8 @@ workers do not change; files of a release are not `blob:` here. The TypeScript s
 downloads, verifies (size, SHA-256) and calls the commands `stage`, `commit`, `discard`, `apply`,
 `ready`, `state`; the Rust side only stores files and chooses what to serve at launch:
 
-- `boot()` waits up to `bootTimeout` for the channel and a new bundle; one ready in time is applied
+- `boot()` waits up to `bootTimeout` for the channel and a new bundle, but only `checkTimeout` (1.5 s)
+  for the manifest itself (a slow network never holds the launch longer); one ready in time is applied
   and the page reloads into it (once per launch, a flag in `sessionStorage`); a later one waits for
   the next launch (or `applyNow`).
 - A new bundle is a trial: no `markReady` within `readyTimeout` (a Rust watchdog) or `maxStarts`

@@ -45,12 +45,15 @@ describe("hotUpdate in tvs.config.ts", () => {
 
   it("adds the hot-update plugin, its settings and the context wrapper; nothing without it", () => {
     const config = HOT as TvsConfig;
-    expect(projectPlugins(config, false).map((p) => p.crate)).toEqual(["tauri-plugin-hot-update"]);
+    expect(projectPlugins(config, false).map((p) => p.crate)).toEqual([
+      "tauri-plugin-tvs-single-instance",
+      "tauri-plugin-hot-update",
+    ]);
     expect(projectPlugins(config, true).map((p) => p.crate)).toEqual([
       "tauri-plugin-tvs-mobile",
       "tauri-plugin-hot-update",
     ]);
-    expect(projectPlugins(CONFIG as TvsConfig, false)).toEqual([]);
+    expect(projectPlugins(CONFIG as TvsConfig, true).map((p) => p.crate)).toEqual(["tauri-plugin-tvs-mobile"]);
     const rs = pluginsRs(projectPlugins(config, false));
     expect(rs).toContain("let builder = builder.plugin(tauri_plugin_hot_update::init());");
     expect(rs).toContain("let context = tauri_plugin_hot_update::context(context);");

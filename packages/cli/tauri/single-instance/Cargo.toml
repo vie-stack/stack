@@ -1,0 +1,11 @@
+[package]
+name = "tauri-plugin-tvs-single-instance"
+version = "0.0.0"
+description = "One copy of a tvs desktop app at a time: a second launch shows and focuses the window already open."
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+tauri = { version = "2" }
+tauri-plugin-single-instance = "2"

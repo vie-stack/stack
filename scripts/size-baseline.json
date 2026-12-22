@@ -16,8 +16,8 @@
     "gzip": 8397
   },
   "plain-hot-update-tauri": {
-    "min": 10189,
-    "gzip": 4288
+    "min": 10326,
+    "gzip": 4335
   },
   "plain-player-hls": {
     "min": 6690,
@@ -88,8 +88,8 @@
     "gzip": 22970
   },
   "hot-update-tauri-indexeddb": {
-    "min": 19671,
-    "gzip": 7715
+    "min": 19762,
+    "gzip": 7744
   },
   "image-url": {
     "min": 55781,

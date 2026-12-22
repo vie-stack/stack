@@ -12,6 +12,7 @@ import {
   type MainOptions,
   mobileTauriConfig,
   parseAdbDevices,
+  pluginCapability,
   pluginsRs,
   projectPlugins,
   resolveConfig,
@@ -174,6 +175,7 @@ describe("plugins in the Tauri project", () => {
   it("adds the shell on phones only, and each plugin of the config", () => {
     const config = { id: "a.b", name: "A", version: "1.0.0", plugins: ["share", "pick"] } as TvsConfig;
     expect(projectPlugins(config, false).map((p) => p.crate)).toEqual([
+      "tauri-plugin-tvs-single-instance",
       "tauri-plugin-tvs-share",
       "tauri-plugin-tvs-pick",
     ]);
@@ -188,6 +190,21 @@ describe("plugins in the Tauri project", () => {
     expect(rs).toContain("    let builder = builder.plugin(tauri_plugin_tvs_pick::init());");
     expect(pluginsRs([])).toContain(
       "pub fn add<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {\n    builder\n}",
+    );
+  });
+
+  it("keeps one copy of a desktop app (first, with no permission), unless desktop.singleInstance is false", () => {
+    const config = { id: "a.b", name: "A", version: "1.0.0" } as TvsConfig;
+    const desktop = projectPlugins(config, false);
+    expect(desktop.map((p) => p.crate)).toEqual(["tauri-plugin-tvs-single-instance"]);
+    expect(pluginsRs(desktop)).toContain("    let builder = builder.plugin(tauri_plugin_tvs_single_instance::init());");
+    expect(pluginCapability(desktop)).toBeUndefined();
+    expect(pluginCapability(projectPlugins({ ...config, plugins: ["share"] }, false))?.permissions).toEqual([
+      "tvs-share:default",
+    ]);
+    expect(projectPlugins({ ...config, desktop: { singleInstance: false } }, false)).toEqual([]);
+    expect(() => resolveConfig({ ...config, desktop: { singleInstance: "yes" } } as never, "/a/tvs.config.ts")).toThrow(
+      /desktop.singleInstance must be true or false/,
     );
   });
 

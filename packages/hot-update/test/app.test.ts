@@ -291,6 +291,44 @@ describe("createAppUpdate", () => {
     expect(reloads).toBe(1);
   });
 
+  it("starts at checkTimeout when the manifest is late, but waits for the download of one that came in time", async () => {
+    const t = await setup();
+    // The manifest takes 80 ms: past checkTimeout (20), well within bootTimeout (5000).
+    const lateManifest = async (url: string) => {
+      if (url.endsWith(".json")) await new Promise((r) => setTimeout(r, 80));
+      return t.read(url);
+    };
+    const started = Date.now();
+    const late = createAppUpdate({
+      ...common(t),
+      read: lateManifest,
+      checkTimeout: 20,
+      bootTimeout: 5000,
+      reload: () => undefined,
+    });
+    expect(await late.boot()).toMatchObject({ version: "1.0.0", source: "builtin" });
+    expect(Date.now() - started).toBeLessThan(70);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(late.status()).toEqual({ state: "ready", version: "1.2.0" });
+
+    // The manifest in time, the files slow: the launch waits for them and runs the new bundle.
+    const u = await setup();
+    const slowFiles = async (url: string) => {
+      if (url.includes("/files/")) await new Promise((r) => setTimeout(r, 60));
+      return u.read(url);
+    };
+    const waits = createAppUpdate({
+      ...common(u),
+      read: slowFiles,
+      checkTimeout: 20,
+      bootTimeout: 5000,
+      reload: () => undefined,
+    });
+    void waits.boot();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(waits.status()).toEqual({ state: "applying", version: "1.2.0" });
+  });
+
   it("refuses a file that does not match its SHA-256 and drops the staged bundle", async () => {
     const t = await setup();
     const tampered = async (url: string) => {

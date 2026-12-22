@@ -147,6 +147,12 @@ export interface DesktopConfig {
    * replace), such as `{ bundle: { category: "Video" } }`.
    */
   tauri?: Record<string, unknown>;
+  /**
+   * One copy of the app at a time: opening it again (from the Start menu, the Dock, a shortcut)
+   * shows and focuses the window already open instead of starting a second process, which would
+   * share the webview's profile and the app's data. Default `true`; `false` allows several.
+   */
+  singleInstance?: boolean;
 }
 
 /** Which way the phone app's screen may turn. */

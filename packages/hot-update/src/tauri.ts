@@ -103,6 +103,13 @@ export interface AppUpdateOptions {
    */
   bootTimeout?: number;
   /**
+   * Milliseconds of `bootTimeout` the channel manifest itself has: when it has not come by then (a
+   * slow or missing network), the app starts with the bundle it has at once, and the check goes on
+   * in the background (a new bundle runs from the next launch). Only a manifest that names a new
+   * bundle makes the app wait longer, for its download. Default `1500`.
+   */
+  checkTimeout?: number;
+  /**
    * What a check after `boot()` does with a new bundle: `"next-launch"` (default) keeps it for the
    * next launch, `"now"` switches to it and reloads the page at once (in-memory state is lost; the
    * route is kept).
@@ -205,6 +212,7 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
   const channel = options.channel || "production";
   const url = options.url.charAt(options.url.length - 1) === "/" ? options.url : options.url + "/";
   const bootTimeout = options.bootTimeout === undefined ? 5000 : options.bootTimeout;
+  const checkTimeout = options.checkTimeout === undefined ? 1500 : options.checkTimeout;
   const native = options.native || tauriBridge();
   const read = options.read || readUrl;
   const storage = options.storage || safeStorage();
@@ -390,11 +398,14 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
         return start();
       }
       booting = true;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const timeout = new Promise<"timeout">((resolve) => (timer = setTimeout(() => resolve("timeout"), bootTimeout)));
+      // A timer that fires later resolves a promise already settled: nothing to clear.
+      const timeout = new Promise<"timeout">((resolve) => {
+        setTimeout(() => resolve("timeout"), bootTimeout);
+        // The manifest is late: no wait for it (only a download keeps the app waiting).
+        setTimeout(() => current.state === "checking" && resolve("timeout"), checkTimeout);
+      });
       const result = await Promise.race([check(() => booting), timeout]);
       booting = false;
-      if (timer) clearTimeout(timer);
       if (result !== "timeout" && result.state === "applying") return new Promise<AppLaunch>(() => undefined);
       return start();
     },

@@ -19,6 +19,7 @@ tauri = { version = "2", features = [] }
 # tauri::generate_context! reads the plugins' settings of tauri.conf.json with it.
 serde_json = "1"
 # tvs: plugins (written by tvs from tvs.config.ts on every build and run)
+tauri-plugin-tvs-single-instance = { path = "../../node_modules/@vie-stack/cli/tauri/single-instance" }
 tauri-plugin-tvs-photos = { path = "../../node_modules/@vie-stack/native/tauri/photos" }
 tauri-plugin-tvs-share = { path = "../../node_modules/@vie-stack/native/tauri/share" }
 tauri-plugin-tvs-pick = { path = "../../node_modules/@vie-stack/native/tauri/pick" }

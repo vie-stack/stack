@@ -113,18 +113,19 @@ that runs the app on Apple TV (see [`@vie-stack/nativescript`](../nativescript/R
 
 `desktop` (see [Desktop](#desktop-macos-windows-linux)):
 
-| Option                          | Default                           | What it is                                                                                                                                  |
-| ------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `project`                       | `"desktop"`                       | The folder of the Tauri project (it holds `src-tauri/`), beside `src/`.                                                                     |
-| `identifier`                    | `id`                              | The bundle identifier: reverse-DNS with letters, digits, `-` and `.` only (no `_`), not ending in `.app`.                                   |
-| `window.width`, `window.height` | `1280`, `720`                     | The window's size in pixels.                                                                                                                |
-| `window.fullscreen`             | `false`                           | Open the window full screen.                                                                                                                |
-| `window.resizable`              | `true`                            | Let the user resize the window.                                                                                                             |
-| `window.title`                  | `name`                            | The window's title.                                                                                                                         |
-| `bundle`                        | per OS, see below                 | The packages: `app`, `dmg` (macOS), `msi`, `nsis` (Windows), `appimage`, `deb`, `rpm` (Linux). Each OS makes its own and leaves the others. |
-| `devCommand`                    | `"vite --port 1420 --strictPort"` | The dev server `tvs run` starts in the config's folder. `false`: start it yourself.                                                         |
-| `devUrl`                        | `"http://localhost:1420"`         | The address of that dev server.                                                                                                             |
-| `tauri`                         | `{}`                              | More `tauri.conf.json` fields, merged over the generated ones (objects merge; arrays such as `app.windows` replace).                        |
+| Option                          | Default                           | What it is                                                                                                                                                                        |
+| ------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `project`                       | `"desktop"`                       | The folder of the Tauri project (it holds `src-tauri/`), beside `src/`.                                                                                                           |
+| `identifier`                    | `id`                              | The bundle identifier: reverse-DNS with letters, digits, `-` and `.` only (no `_`), not ending in `.app`.                                                                         |
+| `window.width`, `window.height` | `1280`, `720`                     | The window's size in pixels.                                                                                                                                                      |
+| `window.fullscreen`             | `false`                           | Open the window full screen.                                                                                                                                                      |
+| `window.resizable`              | `true`                            | Let the user resize the window.                                                                                                                                                   |
+| `window.title`                  | `name`                            | The window's title.                                                                                                                                                               |
+| `bundle`                        | per OS, see below                 | The packages: `app`, `dmg` (macOS), `msi`, `nsis` (Windows), `appimage`, `deb`, `rpm` (Linux). Each OS makes its own and leaves the others.                                       |
+| `devCommand`                    | `"vite --port 1420 --strictPort"` | The dev server `tvs run` starts in the config's folder. `false`: start it yourself.                                                                                               |
+| `devUrl`                        | `"http://localhost:1420"`         | The address of that dev server.                                                                                                                                                   |
+| `tauri`                         | `{}`                              | More `tauri.conf.json` fields, merged over the generated ones (objects merge; arrays such as `app.windows` replace).                                                              |
+| `singleInstance`                | `true`                            | One copy of the app at a time: opening it again shows and focuses the window already open (`tauri/single-instance`, over Tauri's single-instance plugin). `false` allows several. |
 
 `mobile` (see [Phones](#phones-android-ios)):
 

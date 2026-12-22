@@ -7,23 +7,24 @@ description: Work on @vie-stack/cli, the tvs binary that builds, packages, insta
 
 Read `AGENTS.md` (The tvs CLI) and `packages/cli/README.md` first.
 
-| What                          | Where                                                                     |
-| ----------------------------- | ------------------------------------------------------------------------- |
-| Config types, `defineConfig`  | `src/config.ts` (the root entry: no Node import)                          |
-| Loading and checks            | `src/node/load-config.ts` (`loadConfig`, `resolveConfig`)                 |
-| Commands and help             | `src/node/cli.ts` (`main`, `USAGE`, `PLATFORMS`)                          |
-| Web build, init, doctor       | `src/node/commands.ts`                                                    |
-| Platform interface            | `src/node/platform.ts`                                                    |
-| Tizen, webOS, Apple TV        | `src/node/tizen.ts`, `src/node/webos.ts`, `src/node/tvos.ts`              |
-| Desktop (mac, windows, linux) | `src/node/desktop.ts` (Tauri 2: config, tools, platforms)                 |
-| Phones (android, ios)         | `src/node/mobile.ts` (Tauri 2: config, Info.plist, tools, signing, runs)  |
-| Shared Tauri parts            | `src/node/tauri.ts` (template, plugins, Rust tools, icons)                |
-| The mobile shell              | `tauri/mobile/` (Rust, `src/init.js`, Kotlin, Swift)                      |
-| Native plugins                | `packages/native/tauri/<name>/` and `packages/native/src/<name>.ts`       |
-| `.ipk` packer (tar, ar)       | `src/node/ipk.ts`                                                         |
-| Running and finding tools     | `src/node/runner.ts` (`ToolRunner`, `ToolSpec`, `requireTool`, `runTool`) |
-| Errors                        | `src/node/errors.ts` (`TvsError`, `TvsErrorCode`)                         |
-| Binary                        | `bin/tvs.js` (imports `dist/node.js`: build first)                        |
+| What                             | Where                                                                     |
+| -------------------------------- | ------------------------------------------------------------------------- |
+| Config types, `defineConfig`     | `src/config.ts` (the root entry: no Node import)                          |
+| Loading and checks               | `src/node/load-config.ts` (`loadConfig`, `resolveConfig`)                 |
+| Commands and help                | `src/node/cli.ts` (`main`, `USAGE`, `PLATFORMS`)                          |
+| Web build, init, doctor          | `src/node/commands.ts`                                                    |
+| Platform interface               | `src/node/platform.ts`                                                    |
+| Tizen, webOS, Apple TV           | `src/node/tizen.ts`, `src/node/webos.ts`, `src/node/tvos.ts`              |
+| Desktop (mac, windows, linux)    | `src/node/desktop.ts` (Tauri 2: config, tools, platforms)                 |
+| Phones (android, ios)            | `src/node/mobile.ts` (Tauri 2: config, Info.plist, tools, signing, runs)  |
+| Shared Tauri parts               | `src/node/tauri.ts` (template, plugins, Rust tools, icons)                |
+| The mobile shell                 | `tauri/mobile/` (Rust, `src/init.js`, Kotlin, Swift)                      |
+| The desktop single-instance lock | `tauri/single-instance/` (Rust; `desktop.singleInstance`, on by default)  |
+| Native plugins                   | `packages/native/tauri/<name>/` and `packages/native/src/<name>.ts`       |
+| `.ipk` packer (tar, ar)          | `src/node/ipk.ts`                                                         |
+| Running and finding tools        | `src/node/runner.ts` (`ToolRunner`, `ToolSpec`, `requireTool`, `runTool`) |
+| Errors                           | `src/node/errors.ts` (`TvsError`, `TvsErrorCode`)                         |
+| Binary                           | `bin/tvs.js` (imports `dist/node.js`: build first)                        |
 
 ## Rules
 

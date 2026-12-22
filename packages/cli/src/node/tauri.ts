@@ -115,8 +115,8 @@ export interface TauriPluginCrate {
   pkg: string;
   /** Its folder in that package. */
   dir: string;
-  /** The permission set the app's capability grants. */
-  permission: string;
+  /** The permission set the app's capability grants; none for a plugin without commands. */
+  permission?: string;
   /** Only on phones (`#[cfg(mobile)]`). */
   mobileOnly?: boolean;
   /** It also wraps the app's context (`<crate>::context`): the hot-update plugin serves the app's assets. */
@@ -138,6 +138,16 @@ export const NATIVE_PLUGINS: Record<NativePluginName, TauriPluginCrate> = {
     permission: "tvs-share:default",
   },
   pick: { crate: "tauri-plugin-tvs-pick", pkg: "@vie-stack/native", dir: "tauri/pick", permission: "tvs-pick:default" },
+};
+
+/**
+ * One copy of a desktop app at a time (`desktop.singleInstance`, on by default): a second launch
+ * focuses the window already open, over Tauri's single-instance plugin. Registered first.
+ */
+export const DESKTOP_SINGLE_INSTANCE: TauriPluginCrate = {
+  crate: "tauri-plugin-tvs-single-instance",
+  pkg: "@vie-stack/cli",
+  dir: "tauri/single-instance",
 };
 
 /**
@@ -218,13 +228,15 @@ function crateDir(root: string, plugin: TauriPluginCrate): string {
 }
 
 /**
- * The plugin crates of an app's Tauri project: the shell on phones, those of `plugins`, and the
- * hot-update plugin with `hotUpdate`.
+ * The plugin crates of an app's Tauri project: the shell on phones, the single-instance lock on
+ * desktops (unless `desktop.singleInstance` is `false`), those of `plugins`, and the hot-update
+ * plugin with `hotUpdate`.
  */
 export function projectPlugins(config: TvsConfig, mobile: boolean): TauriPluginCrate[] {
   const list = (config.plugins ?? []).map((name) => NATIVE_PLUGINS[name]);
   if (hotUpdateConfig(config)) list.push(HOT_UPDATE_PLUGIN);
-  return mobile ? [MOBILE_SHELL, ...list] : list;
+  if (mobile) return [MOBILE_SHELL, ...list];
+  return config.desktop?.singleInstance === false ? list : [DESKTOP_SINGLE_INSTANCE, ...list];
 }
 
 /**
@@ -294,12 +306,12 @@ export function cargoWithPlugins(cargo: string, srcTauri: string, deps: { crate:
 
 /** The capability `tvs` writes for the plugins (`capabilities/tvs.json`), or `undefined` with none. */
 export function pluginCapability(plugins: TauriPluginCrate[]): Record<string, unknown> | undefined {
-  if (!plugins.length) return undefined;
+  if (!plugins.some((p) => p.permission)) return undefined;
   return {
     identifier: "tvs-plugins",
     description: "Written by tvs from tvs.config.ts (plugins) on every build and run: do not edit.",
     windows: ["*"],
-    permissions: plugins.map((p) => p.permission),
+    permissions: plugins.filter((p) => p.permission).map((p) => p.permission),
   };
 }
 
@@ -316,7 +328,8 @@ function writeIfChanged(file: string, text: string): void {
  */
 export function writeTauriPlugins(root: string, srcTauri: string, plugins: TauriPluginCrate[]): void {
   if (!existsSync(join(srcTauri, "src", "lib.rs"))) {
-    if (!plugins.length) return;
+    // The single-instance lock is on by default: a project of the first template goes on without it.
+    if (!plugins.some((p) => p !== DESKTOP_SINGLE_INSTANCE)) return;
     throw new TvsError(
       "BAD_CONFIG",
       `The Tauri project in ${dirname(srcTauri)} has no src/lib.rs, so it cannot take plugins: write the current ` +

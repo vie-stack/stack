@@ -148,6 +148,8 @@ export function resolveConfig(value: unknown, file: string): ResolvedConfig {
       problems.push("desktop.devCommand must be a command line or false");
     if (d.devUrl !== undefined && !/^https?:\/\/[^\s/]+/.test(String(d.devUrl)))
       problems.push(`desktop.devUrl must be an http:// or https:// address (got ${JSON.stringify(d.devUrl)})`);
+    if (d.singleInstance !== undefined && typeof d.singleInstance !== "boolean")
+      problems.push(`desktop.singleInstance must be true or false (got ${JSON.stringify(d.singleInstance)})`);
   }
   if (c.mobile) {
     const m = c.mobile;
