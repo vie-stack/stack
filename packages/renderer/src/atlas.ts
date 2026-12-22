@@ -151,6 +151,8 @@ export interface Entry<T> {
   /** The image file's own size (set by the renderer for images). */
   nw?: number;
   nh?: number;
+  /** A text line's canvas pixels above its line box, for the ink that reaches out of it (set by the renderer). */
+  top?: number;
   /** Set by the renderer while a picture's bands go up: not drawn yet. */
   loading?: boolean;
 }

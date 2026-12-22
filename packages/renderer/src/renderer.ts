@@ -1265,6 +1265,7 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
       return null;
     }
     e.onEvict = () => touchUsers(textUsers, key);
+    e.top = r.top;
     gl.upload(e.page.texture, e.rect.x, e.rect.y, r.canvas, true, r.w * r.h);
     if (e.page.reused) gl.clearPadding(e.page.texture, e.rect.x, e.rect.y, r.w, r.h, true);
     return e;
@@ -1621,7 +1622,7 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
       const rc = e.rect;
       const k = node.ws;
       let lx = x + line.x * s - k;
-      let ly = y + line.y * s;
+      let ly = y + line.y * s - (e.top || 0) * k;
       if (k === 1) {
         lx = px.round(lx);
         ly = px.round(ly);
@@ -1777,8 +1778,9 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
         const slot = st.text[i]!;
         if (slot < 0) continue;
         const line = lines[i]!;
+        const e = slotEntry[slot];
         let lx = x + line.x * s - k;
-        let ly = y + line.y * s;
+        let ly = y + line.y * s - ((e && e.top) || 0) * k;
         if (k === 1) {
           lx = Math.round(lx);
           ly = Math.round(ly);
