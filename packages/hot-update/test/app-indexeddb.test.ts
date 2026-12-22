@@ -150,7 +150,9 @@ function launcher(r: ReturnType<typeof release>, native: NativeBridge | null, ex
       app: APP,
       reload: () => reloads++,
     });
-    return { updates, store, idbOnly };
+    // The store as the stored bundle's own code makes it, in the same page, with its own version.
+    const inside = (version: string) => appIndexedDb({ ...options, version, native });
+    return { updates, store, idbOnly, inside };
   };
   return { open, shown, reloads: () => reloads, made: () => fake.made };
 }
@@ -226,13 +228,13 @@ describe("createAppUpdate with the IndexedDB fallback", () => {
       publicKeys: key.publicKeys,
       crypto,
       read: r.read,
-      native: second.store,
+      native: second.inside("1.1.0"),
       storage: memoryStorage(),
       app: APP,
       bootTimeout: 0,
     });
     const launch = await inside.boot();
-    expect(launch).toMatchObject({ version: "1.1.0", source: "stored" });
+    expect(launch).toMatchObject({ version: "1.1.0", source: "stored", native: "1.0.0" });
     await inside.markReady();
     expect((await second.idbOnly()).trial).toBe(false);
   });

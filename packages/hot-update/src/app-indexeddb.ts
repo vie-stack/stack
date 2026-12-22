@@ -226,6 +226,9 @@ function indexedDbStore(options: AppIndexedDbOptions): IndexedDbStore {
     const boot = await readBoot();
     if (page.chosen) return boot;
     page.chosen = true;
+    // The built-in version is the one of the page's first choice: a stored bundle that then runs in
+    // the page passes its own version.
+    page.native = native();
     const has = await complete();
     // A new native version (a store update) drops every stored bundle.
     if (boot.native !== native()) for (const v of has) await drop(v);
