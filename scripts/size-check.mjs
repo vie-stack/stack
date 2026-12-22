@@ -21,7 +21,8 @@
 //   subpaths, and no other plain app holds anything of it.
 //   plain-hot-update-tauri (@js-stack/hot-update/tauri, a desktop or phone app's whole bundle) holds
 //   nothing of micro nor of hot-update's mini app side (the loader, the IndexedDB store), and no
-//   other plain app holds its module.
+//   other plain app holds its module. hot-update-tauri-indexeddb shows what the IndexedDB fallback
+//   (@js-stack/hot-update/app-indexeddb, with the loader) adds to it.
 //   No app holds anything of @vie-stack/cli (a devDependency: tvs.config.ts and the tvs binary run
 //   in Node, never in the app).
 // - Every other app shows what one subpath costs on top of the plain app its first comment names
@@ -40,7 +41,7 @@ const baselineFile = fileURLToPath(new URL("./size-baseline.json", import.meta.u
 const write = process.argv.includes("--write");
 // Modules of the opt-in subpaths, in the packages' dist.
 const OPT_IN =
-  /\/(micro\/dist\/(solid|vite|polyfills)|hot-update\/dist\/(js-crypto|tauri|node|node\/[\w-]+)|api\/dist\/(auth|solid)|renderer\/dist\/(animation|glide|virtual|stats|image-url|dynamic-texture|backdrop|resize|subpixel|solid|solid\/jsx-runtime|solid\/nav)|focus\/dist\/(repeat|memory)|native\/dist\/(photos|share|pick))\.js$/;
+  /\/(micro\/dist\/(solid|vite|polyfills)|hot-update\/dist\/(js-crypto|tauri|app-indexeddb|node|node\/[\w-]+)|api\/dist\/(auth|solid)|renderer\/dist\/(animation|glide|virtual|stats|image-url|dynamic-texture|backdrop|resize|subpixel|solid|solid\/jsx-runtime|solid\/nav)|focus\/dist\/(repeat|memory)|native\/dist\/(photos|share|pick))\.js$/;
 // Modules of the host side, which a mini app's entry must not pull in.
 const HOST_SIDE = /\/(micro\/dist\/(host|compat|errors|index)|hot-update\/dist\/[\w/-]+)\.js$/;
 // Modules of @vie-stack/nativescript, the Apple TV host, which no size app (no web app) may hold.

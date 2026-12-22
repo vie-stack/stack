@@ -92,7 +92,20 @@ downloads, verifies (size, SHA-256) and calls the commands `stage`, `commit`, `d
 - Rollback by the publisher: sign the channel again for an older version (`tvs release --version`);
   the higher `seq` wins and the stored older bundle is used without a download.
 
-Tests: `packages/hot-update/test/app.test.ts` (a fake native side and CDN); the Rust choice has
+IndexedDB fallback (`./app-indexeddb`, `appIndexedDb()` passed as `native`): the app data folder
+first; IndexedDB when the native state cannot be read or a stage or commit fails (the verified
+bytes are kept in memory until the commit and written again there), and for targets without the
+native piece (`native: null`). A bundle runs from IndexedDB only with `blob: true` in the signed
+bundle (`buildAppRelease` sets it when every link of its `.js`, `.mjs` and `.css` files was
+recorded; else `build-app` prints warnings). `boot()` then calls the store's `run` hook: the files
+become `blob:` URLs (`createModules` of `src/loader.ts`), the entry page's `src`/`href` are
+rewritten (`rewriteHtml`) and it replaces the document. `launch` and `rollBack` in
+`src/app-indexeddb.ts` mirror the crate's choice: change both together. The page-wide state is
+`globalThis.__jsStackHotUpdateApp` (the choice is made once per page, also when the stored bundle
+then boots in it). Apps with a CSP need `blob:` in `script-src`, `style-src` and `img-src`.
+
+Tests: `packages/hot-update/test/app.test.ts` (a fake native side and CDN), `test/app-indexeddb.test.ts`
+(`fake-indexeddb`, a fake `ModuleEnv`; each launch is a new page: delete the page-wide state); the Rust choice has
 unit tests (`cargo test` in `packages/hot-update/tauri`, about 1 GB of output: point
 `CARGO_TARGET_DIR` at a temp folder and delete it).
 

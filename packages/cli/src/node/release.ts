@@ -32,12 +32,15 @@ export interface HotUpdateReleaseResult {
   written: number;
   /** The channel signed, when one was given. */
   channel?: string;
+  /** Links that could not be recorded: the bundle cannot run from IndexedDB (`./app-indexeddb`). */
+  warnings: string[];
 }
 
 interface HotUpdateNode {
   buildAppRelease(options: Record<string, unknown>): {
     release: { version: string; files: { size: number }[] };
     written: string[];
+    warnings?: string[];
   };
   loadPrivateKey(file?: string, env?: NodeJS.ProcessEnv): unknown;
 }
@@ -120,6 +123,7 @@ export async function releaseHotUpdate(
     files: built.release.files.length,
     bytes: built.release.files.reduce((n, f) => n + f.size, 0),
     written: built.written.length,
+    warnings: built.warnings ?? [],
     ...(options.channel ? { channel: options.channel } : {}),
   };
 }

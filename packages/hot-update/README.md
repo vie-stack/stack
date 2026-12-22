@@ -42,12 +42,13 @@ change only with a store update. Plan the shell's CSP and the CDN origin up fron
 
 Each optional part is its own subpath, so an app pays only for what it imports:
 
-| Import                           | For                                             | Size (min+gzip)                                   |
-| -------------------------------- | ----------------------------------------------- | ------------------------------------------------- |
-| `@js-stack/hot-update`           | the shell (host)                                | about 6.4 KB on top of the `@js-stack/micro` host |
-| `@js-stack/hot-update/js-crypto` | engines or pages without `crypto.subtle`        | about 1.9 KB more                                 |
-| `@js-stack/hot-update/tauri`     | a desktop or phone app's whole web bundle       | about 4.3 KB, alone (no micro host)               |
-| `@js-stack/hot-update/node`      | release scripts and the `hot-update` CLI (Node) | not shipped to the browser                        |
+| Import                               | For                                               | Size (min+gzip)                                   |
+| ------------------------------------ | ------------------------------------------------- | ------------------------------------------------- |
+| `@js-stack/hot-update`               | the shell (host)                                  | about 6.4 KB on top of the `@js-stack/micro` host |
+| `@js-stack/hot-update/js-crypto`     | engines or pages without `crypto.subtle`          | about 1.9 KB more                                 |
+| `@js-stack/hot-update/tauri`         | a desktop or phone app's whole web bundle         | about 4.3 KB, alone (no micro host)               |
+| `@js-stack/hot-update/app-indexeddb` | IndexedDB when the app data folder cannot be used | about 3.4 KB more                                 |
+| `@js-stack/hot-update/node`          | release scripts and the `hot-update` CLI (Node)   | not shipped to the browser                        |
 
 `pnpm size` in this repository measures the numbers above.
 
@@ -509,19 +510,19 @@ and the app's context passed through `plugins::context`. On Tauri the copy is a 
 data (`<app data>/hot-update/bundles/<version>`, the choice in `boot.json`), not IndexedDB: the
 native side must serve it before any script runs.
 
-| Option        | Default               | What                                                                                                  |
-| ------------- | --------------------- | ----------------------------------------------------------------------------------------------------- |
-| `url`         | (required)            | The release folder: `<url><channel>.json`, `<url>files/...`.                                          |
-| `channel`     | `"production"`        | The channel to follow.                                                                                |
-| `publicKeys`  | (required)            | The public keys by key id.                                                                            |
-| `bootTimeout` | `5000`                | How long `boot()` waits for a new bundle before the app starts.                                       |
-| `apply`       | `"next-launch"`       | What a later `check()` does with a new bundle: keep it, or `"now"` (reload).                          |
-| `app`         | the native identifier | The app id the bundles are signed for; pass `tvs`'s `hotUpdate.app` (else its `id`) when they differ. |
-| `deviceId`    | random, kept          | The id for staged rollouts.                                                                           |
-| `crypto`      | `crypto.subtle`       | The crypto to verify with.                                                                            |
-| `read`        | `fetch`, `no-cache`   | Reads a URL's bytes.                                                                                  |
-| `native`      | Tauri's IPC           | The native side (tests pass a fake).                                                                  |
-| `onStatus`    | none                  | Called with every status change.                                                                      |
+| Option        | Default               | What                                                                                                   |
+| ------------- | --------------------- | ------------------------------------------------------------------------------------------------------ |
+| `url`         | (required)            | The release folder: `<url><channel>.json`, `<url>files/...`.                                           |
+| `channel`     | `"production"`        | The channel to follow.                                                                                 |
+| `publicKeys`  | (required)            | The public keys by key id.                                                                             |
+| `bootTimeout` | `5000`                | How long `boot()` waits for a new bundle before the app starts.                                        |
+| `apply`       | `"next-launch"`       | What a later `check()` does with a new bundle: keep it, or `"now"` (reload).                           |
+| `app`         | the native identifier | The app id the bundles are signed for; pass `tvs`'s `hotUpdate.app` (else its `id`) when they differ.  |
+| `deviceId`    | random, kept          | The id for staged rollouts.                                                                            |
+| `crypto`      | `crypto.subtle`       | The crypto to verify with.                                                                             |
+| `read`        | `fetch`, `no-cache`   | Reads a URL's bytes.                                                                                   |
+| `native`      | Tauri's IPC           | The store: the native side, or `appIndexedDb()` (below) for IndexedDB when it fails; tests pass fakes. |
+| `onStatus`    | none                  | Called with every status change.                                                                       |
 
 Statuses: `idle`, `checking`, `downloading`, `up-to-date`, `ready` (stored, runs from the next
 launch), `applying` (the page reloads on it), `needs-store-update`, `not-in-rollout`, `rejected`,
@@ -532,6 +533,55 @@ Host the release folder with CORS for the app's origin (`*` is simplest).
 An app with a Content-Security-Policy needs the host in `connect-src`. Nothing of a bundle is
 fetched by the webview from the host: every file is read by the page, checked, and served by the
 native side.
+
+### IndexedDB when the app data folder cannot be used
+
+`@js-stack/hot-update/app-indexeddb` is a second store, opt in: the app data folder comes first,
+IndexedDB keeps a bundle when that folder cannot (the native plugin is missing or fails, the disk
+is full, a write fails), and it is the whole store of a target without the native piece.
+
+```ts
+import { createAppUpdate } from "@js-stack/hot-update/tauri";
+import { appIndexedDb } from "@js-stack/hot-update/app-indexeddb";
+
+const updates = createAppUpdate({
+  url: "https://cdn.example.com/updates/",
+  publicKeys: { default: { kty: "EC", crv: "P-256", x: "...", y: "..." } },
+  native: appIndexedDb({ app: "com.example.app", version: "1.4.0" }), // version: the built-in bundle's
+});
+```
+
+- **When it switches:** when the native side's state cannot be read (IndexedDB is then the only
+  store for that launch), or when a bundle's files or commit fail there (the bytes, already
+  verified, are written to IndexedDB instead). It stays in use while it holds the bundle that runs
+  or the next one; the native side is tried again once it holds neither.
+- **How a stored bundle runs:** the native side cannot serve it, so the built-in bundle's page
+  opens first and `boot()` puts the stored one in its place: every file of the bundle becomes a
+  `blob:` URL, rewritten at the links the CLI recorded (as a mini app's chunks are), and its entry
+  page replaces the document, its `src` and `href` attributes pointing at those URLs. Its own
+  `boot()` then resolves in the same page. Only a bundle built with every link recorded runs from
+  IndexedDB: `hot-update build-app` and `tvs release` record them for `.js`, `.mjs` and `.css`
+  files and set `blob: true` in the signed bundle; a computed `import()` or an absolute URL is a
+  warning there, and such a bundle is only ever kept in the app data folder.
+- **The same rules:** the signature and every SHA-256 are checked before anything is kept; the
+  launch choice, the trial, `markReady()`, `readyTimeout`, `maxStarts`, `minShell`, never below
+  the built-in version, failed bundles marked bad, and a new native version dropping every stored
+  bundle all work as on the native side (the page's own timer does what the native watchdog does).
+- **CSP:** an app with a Content-Security-Policy needs `blob:` in `script-src`, and in `style-src`
+  and `img-src` (or `default-src`) for the bundle's CSS and pictures; nothing more.
+- **Size:** about 3.4 KB gzipped on top of `./tauri`, with the loader; an app that does not import
+  it pays 0 bytes (the two optional hooks of `NativeBridge` it uses cost under 30 bytes).
+
+| Option         | Default                     | What                                                                    |
+| -------------- | --------------------------- | ----------------------------------------------------------------------- |
+| `app`          | (required)                  | The app id the bundles are signed for.                                  |
+| `version`      | (required)                  | The built-in bundle's version (the native one is used when it answers). |
+| `native`       | `tauriBridge()`             | The native side tried first; `null` for IndexedDB only.                 |
+| `readyTimeout` | `15000`                     | Milliseconds a new bundle has to call `markReady()`.                    |
+| `maxStarts`    | `2`                         | Launches without `markReady()` before a rollback.                       |
+| `name`         | `"js-stack-hot-update-app"` | The database name.                                                      |
+| `indexedDB`    | the page's                  | The IndexedDB factory (tests pass `fake-indexeddb`).                    |
+| `reload`       | `location.reload()`         | Reloads the page after a rollback.                                      |
 
 ## Storage
 

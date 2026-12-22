@@ -32,6 +32,10 @@
       "types": "./dist/tauri.d.ts",
       "import": "./dist/tauri.js"
     },
+    "./app-indexeddb": {
+      "types": "./dist/app-indexeddb.d.ts",
+      "import": "./dist/app-indexeddb.js"
+    },
     "./node": {
       "types": "./dist/node.d.ts",
       "import": "./dist/node.js"

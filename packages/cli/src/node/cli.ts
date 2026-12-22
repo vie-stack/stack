@@ -296,6 +296,9 @@ async function route(argv: string[], options: MainOptions, log: (line: string) =
       );
       log(`Hot update ${r.version}: ${r.files} files, ${r.bytes} bytes (${r.written} new) in ${r.out}.`);
       if (r.channel) log(`Signed ${r.channel}.json: devices on that channel take ${r.version}.`);
+      for (const w of r.warnings) log(`Warning: ${w}`);
+      if (r.warnings.length)
+        log("This bundle cannot run from IndexedDB (@js-stack/hot-update/app-indexeddb); the app data folder works.");
       return 0;
     }
     case "install": {

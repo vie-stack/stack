@@ -33,6 +33,16 @@ export interface NativeBridge {
   apply(version: string | null, now: boolean): Promise<void>;
   /** The running bundle works: its trial ends. */
   ready(): Promise<void>;
+  /**
+   * Called with the verified manifest of a bundle before its files are staged. Optional: a store
+   * that runs bundles itself (`appIndexedDb()` of `@js-stack/hot-update/app-indexeddb`) keeps it.
+   */
+  keep?(release: AppChannelRelease): Promise<void>;
+  /**
+   * Called when `boot()` is about to resolve on this page's bundle: a store that runs its bundle in
+   * the page (in place of the built-in one) returns a promise that never resolves. Optional.
+   */
+  run?(): Promise<never> | undefined;
 }
 
 interface TauriInternals {
@@ -255,6 +265,7 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
     let done = 0;
     set({ state: "downloading", version, done, total });
     try {
+      if (native.keep) await native.keep(release);
       // A few files at a time: fast on a phone's network, without hundreds of requests at once.
       const queue = release.files.slice();
       const worker = async () => {
@@ -355,6 +366,9 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
     return checking;
   }
 
+  // The bundle this page runs, unless the store runs another in its place.
+  const start = () => (native.run && native.run()) || launched!;
+
   return {
     async boot() {
       if (launched) return launched;
@@ -373,7 +387,7 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
       // Right after a switch, the page does not wait for the manifest again.
       if (bootTimeout <= 0 || reloaded || s.dev) {
         check(() => options.apply === "now");
-        return launched;
+        return start();
       }
       booting = true;
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -382,7 +396,7 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
       booting = false;
       if (timer) clearTimeout(timer);
       if (result !== "timeout" && result.state === "applying") return new Promise<AppLaunch>(() => undefined);
-      return launched;
+      return start();
     },
     check: () => check(),
     async markReady() {

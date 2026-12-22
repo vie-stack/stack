@@ -246,6 +246,11 @@ export interface BuiltAppRelease {
   written: string[];
   /** The signed channel manifest, when a channel was given. */
   signed?: SignedManifest;
+  /**
+   * Why the bundle cannot run from IndexedDB (`./app-indexeddb`): links of its JavaScript or CSS
+   * that could not be resolved to its files. Empty when it can (`blob: true` in the release).
+   */
+  warnings: string[];
 }
 
 /**
@@ -264,16 +269,30 @@ export function buildAppRelease(options: BuildAppReleaseOptions): BuiltAppReleas
   const paths = listFiles(dir).filter((p) => !skip.some((re) => re.test(p)) && !(inside && p.startsWith(inside)));
   const files: ReleaseFile[] = [];
   const data: Record<string, Buffer> = {};
+  const pathSet = new Set(paths);
+  const warnings: string[] = [];
   for (const path of paths) {
     if (/:|\\/.test(path)) throw new Error(`"${path}" in ${dir} cannot be a file of a bundle (":" or "\\").`);
     const bytes = readFileSync(join(dir, path));
     data[path] = bytes;
-    files.push({
+    const file: ReleaseFile = {
       path,
       sha256: createHash("sha256").update(bytes).digest("hex"),
       size: bytes.length,
       type: mimeType(path),
-    });
+    };
+    // The links the IndexedDB path (`./app-indexeddb`) rewrites to run the bundle from `blob:` URLs.
+    if (/\.(m?js|css)$/i.test(path)) {
+      const found = findLinks(path, bytes.toString("utf8"), { paths: pathSet });
+      warnings.push(...found.errors);
+      if (found.links.length) file.links = found.links;
+    }
+    files.push(file);
+  }
+  try {
+    loadOrder(files);
+  } catch (error) {
+    warnings.push((error as Error).message);
   }
   const release: AppRelease = {
     kind: "app",
@@ -282,6 +301,7 @@ export function buildAppRelease(options: BuildAppReleaseOptions): BuiltAppReleas
     builtAt: new Date().toISOString(),
     entry,
     ...(options.minShell ? { minShell: options.minShell } : {}),
+    ...(warnings.length ? {} : { blob: true as const }),
     files,
   };
   mkdirSync(join(options.out, "files"), { recursive: true });
@@ -294,7 +314,7 @@ export function buildAppRelease(options: BuildAppReleaseOptions): BuiltAppReleas
     written.push(storedName(f));
   }
   writeFileSync(join(options.out, "versions", `${options.version}.json`), JSON.stringify(release, null, 2) + "\n");
-  const out: BuiltAppRelease = { release, written };
+  const out: BuiltAppRelease = { release, written, warnings };
   if (options.channel) {
     out.signed = publishChannel({
       out: options.out,

@@ -144,6 +144,9 @@ export async function main(argv: string[], log = console.log, error = console.er
     log(
       `Built ${r.app} ${r.version}: ${r.files.length} files, ${bytes} bytes (${built.written.length} new in files/).`,
     );
+    for (const w of built.warnings) log(`warning: ${w}`);
+    if (built.warnings.length)
+      log("This bundle cannot run from IndexedDB (./app-indexeddb); the app data folder works.");
     if (built.signed) log(`Signed ${channel}.json with key "${keyId}".`);
     return 0;
   }

@@ -81,6 +81,11 @@ export interface AppRelease {
   entry: string;
   /** The lowest native app (store package) version that can run it, compared as semver. */
   minShell?: string;
+  /**
+   * Every link of its JavaScript and CSS resolved to its files (recorded in `files`): it can run
+   * from `blob:` URLs, so `./app-indexeddb` may keep it.
+   */
+  blob?: true;
   /** Every file of the bundle. */
   files: ReleaseFile[];
 }
