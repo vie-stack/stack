@@ -562,7 +562,11 @@ const updates = createAppUpdate({
   `boot()` then resolves in the same page. Only a bundle built with every link recorded runs from
   IndexedDB: `hot-update build-app` and `tvs release` record them for `.js`, `.mjs` and `.css`
   files and set `blob: true` in the signed bundle; a computed `import()` or an absolute URL is a
-  warning there, and such a bundle is only ever kept in the app data folder.
+  warning there, and such a bundle is only ever kept in the app data folder. So is a style sheet a
+  script names by its path (Vite's preload helper adds a lazy chunk's CSS that way: set
+  `build.cssCodeSplit: false`). Other files the code names by a path in a string (a `fetch`, an
+  image's `src` set at run time, a module preload hint) load from the app as installed: keep such
+  files' names stable, or import them so the bundler gives them a link.
 - **The same rules:** the signature and every SHA-256 are checked before anything is kept; the
   launch choice, the trial, `markReady()`, `readyTimeout`, `maxStarts`, `minShell`, never below
   the built-in version, failed bundles marked bad, and a new native version dropping every stored

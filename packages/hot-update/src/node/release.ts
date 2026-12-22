@@ -294,6 +294,14 @@ export function buildAppRelease(options: BuildAppReleaseOptions): BuiltAppReleas
   } catch (error) {
     warnings.push((error as Error).message);
   }
+  // A style sheet named by its path in a script is added to the page by URL (Vite's preload helper
+  // does so for the CSS of a lazy chunk): from blob: URLs it would load from the app as installed.
+  const sheets = paths.filter((p) => /\.css$/i.test(p));
+  for (const path of paths)
+    if (/\.m?js$/i.test(path))
+      for (const sheet of sheets)
+        if (data[path].includes(`"${sheet}"`) || data[path].includes(`"/${sheet}"`))
+          warnings.push(`${path} names ${sheet} by its path (a lazy chunk's CSS?): set build.cssCodeSplit to false.`);
   const release: AppRelease = {
     kind: "app",
     app: options.app,

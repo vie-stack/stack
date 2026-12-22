@@ -31,7 +31,7 @@ const running = () =>
     .running;
 
 /** A built app with an entry page, a module that imports another and a style sheet with a picture. */
-function release(version: string, options: { broken?: boolean } = {}) {
+function release(version: string, options: { broken?: boolean; lazyCss?: boolean } = {}) {
   const dist = tempDir();
   const out = tempDir();
   writeTree(dist, {
@@ -40,7 +40,8 @@ function release(version: string, options: { broken?: boolean } = {}) {
       ? `import("https://cdn.example.com/x.js");`
       : `import { part } from "./part.js"; export const v = ${JSON.stringify(version)} + part; const lazy = () => import("./lazy.js");`,
     "assets/part.js": `export const part = "!";`,
-    "assets/lazy.js": `export default 1;`,
+    "assets/lazy.js": options.lazyCss ? `const deps = ["assets/lazy.css"]; export default deps;` : `export default 1;`,
+    ...(options.lazyCss ? { "assets/lazy.css": `p { color: red }` } : {}),
     "assets/style.css": `body { background: url(./bg.png) }`,
     "assets/bg.png": new Uint8Array([1, 2, 3]),
     "logo.png": new Uint8Array([4, 5]),
@@ -175,6 +176,13 @@ describe("app bundles that can run from IndexedDB", () => {
     const bad = release("1.1.0", { broken: true });
     expect(bad.built.release.blob).toBeUndefined();
     expect(bad.built.warnings.join("\n")).toMatch(/an absolute URL outside the release/);
+
+    // Vite's preload helper adds a lazy chunk's CSS by its path: that one would not come from the bundle.
+    const css = release("1.1.0", { lazyCss: true });
+    expect(css.built.release.blob).toBeUndefined();
+    expect(css.built.warnings).toEqual([
+      "assets/lazy.js names assets/lazy.css by its path (a lazy chunk's CSS?): set build.cssCodeSplit to false.",
+    ]);
   });
 
   it("keeps no bundle whose links leave it", async () => {
