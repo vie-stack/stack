@@ -5,6 +5,6 @@ mod plugins;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     plugins::add(tauri::Builder::default())
-        .run(tauri::generate_context!())
+        .run(plugins::context(tauri::generate_context!()))
         .expect("the app could not start");
 }

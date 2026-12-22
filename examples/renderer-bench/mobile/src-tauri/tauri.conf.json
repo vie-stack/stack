@@ -37,6 +37,10 @@
     "tvs-mobile": {
       "orientation": "landscape",
       "themeColor": "#0b0d12"
+    },
+    "hot-update": {
+      "readyTimeout": 15000,
+      "maxStarts": 2
     }
   }
 }

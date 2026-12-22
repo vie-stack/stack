@@ -130,6 +130,20 @@ aarch64-sim --no-sign --debug`; a device build needs the team and exports an `.i
   `dev.viestack.plugins.<name>`), Swift in `ios/`, an entry in `NATIVE_PLUGINS` and
   `NativePluginName`, a subpath in `packages/native/src/<name>.ts`, a size app, the README tables.
 
+## Hot updates
+
+`hotUpdate` in tvs.config.ts (`true` or `{ out, app, minShell, readyTimeout, maxStarts }`) adds the
+crate of `@js-stack/hot-update` (`HOT_UPDATE_PLUGIN` in `src/node/tauri.ts`, through the app's
+`node_modules`) to the desktop and phone projects, `plugins["hot-update"]` to `tauri.conf.json` and
+`hot-update:default` to the capability. The template's `lib.rs` runs
+`plugins::context(tauri::generate_context!())`; `src/plugins.rs` defines `context` (the identity
+without hot updates); an older `lib.rs` is patched, a changed one is refused with what to write.
+`tvs release --version <v> [--channel] [--rollout] [--kill-switch] [--key-id]`
+(`src/node/release.ts`) takes the built web app (`NOT_BUILT` without its entry) and signs it with the app's own `@js-stack/hot-update`
+(imported from its `node_modules`, not a dependency of the CLI) into `hotUpdate.out`. The private
+key comes from `HOT_UPDATE_PRIVATE_KEY` (the PEM) or `HOT_UPDATE_PRIVATE_KEY_FILE` only, never the
+config. Tests: `test/hot-update.test.ts`.
+
 ## Check
 
 ```bash

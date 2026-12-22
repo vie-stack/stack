@@ -12,12 +12,12 @@
     "gzip": 1953
   },
   "plain-hot-update": {
-    "min": 22234,
-    "gzip": 8347
+    "min": 22254,
+    "gzip": 8397
   },
   "plain-hot-update-tauri": {
-    "min": 10281,
-    "gzip": 4298
+    "min": 10189,
+    "gzip": 4288
   },
   "plain-player-hls": {
     "min": 6690,
@@ -92,8 +92,8 @@
     "gzip": 20953
   },
   "js-crypto": {
-    "min": 25797,
-    "gzip": 10275
+    "min": 25823,
+    "gzip": 10332
   },
   "player-ima": {
     "min": 10121,

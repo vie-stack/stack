@@ -23,4 +23,5 @@ tauri-plugin-tvs-mobile = { path = "../../node_modules/@vie-stack/cli/tauri/mobi
 tauri-plugin-tvs-photos = { path = "../../node_modules/@vie-stack/native/tauri/photos" }
 tauri-plugin-tvs-share = { path = "../../node_modules/@vie-stack/native/tauri/share" }
 tauri-plugin-tvs-pick = { path = "../../node_modules/@vie-stack/native/tauri/pick" }
+tauri-plugin-hot-update = { path = "../../node_modules/@js-stack/hot-update/tauri" }
 # tvs: end of plugins

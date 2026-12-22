@@ -30,5 +30,11 @@
     ],
     "shortDescription": "The OTT home screen of @js-stack/renderer, as a desktop and phone app.",
     "publisher": "vie-stack"
+  },
+  "plugins": {
+    "hot-update": {
+      "readyTimeout": 15000,
+      "maxStarts": 2
+    }
   }
 }

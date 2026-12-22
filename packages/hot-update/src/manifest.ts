@@ -104,11 +104,7 @@ async function openSigned(text: string, options: VerifyOptions, format: string, 
       app,
     );
   }
-  try {
-    return JSON.parse(signed.payload);
-  } catch (error) {
-    throw new HotUpdateError("BAD_MANIFEST", `The payload of ${what}'s manifest is not JSON.`, app, error);
-  }
+  return JSON.parse(signed.payload);
 }
 
 const PATH = /^(?!\/)(?!.*(^|\/)\.\.?(\/|$))[^\\?#]+$/;
