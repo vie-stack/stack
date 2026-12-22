@@ -1,4 +1,4 @@
-import type { PublicKeyJwk } from "./types";
+import type { PublicKeyJwk } from "./signed-types";
 
 /**
  * The two operations hot-update needs: SHA-256 of a file, and an ECDSA P-256 (SHA-256) signature

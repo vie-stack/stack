@@ -5,15 +5,16 @@
 import { compareVersions, decideAppUpdate, type AppRollback, type NativeState } from "./app-select";
 import { webCrypto, type HotCrypto } from "./crypto";
 import { HotUpdateError } from "./errors";
-import { storedName, verifyAppManifest } from "./manifest";
-import type { AppChannelRelease, PublicKeyJwk } from "./types";
+import { verifyAppManifest } from "./app-manifest";
+import { storedName } from "./signed";
+import type { AppChannelRelease, PublicKeyJwk } from "./signed-types";
 
 export { compareVersions, decideAppUpdate } from "./app-select";
 export type { AppRollback, AppUpdateAction, NativeState } from "./app-select";
 export type { HotCrypto } from "./crypto";
 export { HotUpdateError } from "./errors";
 export type { HotUpdateErrorCode } from "./errors";
-export type { AppChannelRelease, AppRelease, PublicKeyJwk } from "./types";
+export type { AppChannelRelease, AppRelease, PublicKeyJwk } from "./signed-types";
 
 /**
  * The calls to the native side (the `hot-update` Tauri plugin). {@link tauriBridge} makes them

@@ -12,24 +12,26 @@ CLI, the release format or a limit updates its pages too (the `stack-docs` skill
 
 ## Where things are
 
-| File                                      | What                                                                                                |
-| ----------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `packages/hot-update/src/hot-update.ts`   | `createHotUpdate`: `start` (launch choice, ready timer), `check`, download, `collect`, the plugin.  |
-| `packages/hot-update/src/select.ts`       | `decideLaunch` (pure launch choice), `needsStoreUpdate` (minShell + micro's `checkShared`).         |
-| `packages/hot-update/src/manifest.ts`     | `verifyManifest` (signature, shape, app, channel), `storedName`.                                    |
-| `packages/hot-update/src/loader.ts`       | `rewrite`, `loadOrder`, `createModules`: `blob:` URLs from verified bytes; the run-time registry.   |
-| `packages/hot-update/src/store.ts`        | `indexedDbStore`: `state`, `releases`, `files` (by SHA-256).                                        |
-| `packages/hot-update/src/crypto.ts`       | `HotCrypto`, `webCrypto`, base64url and hex helpers.                                                |
-| `packages/hot-update/src/js-crypto.ts`    | `./js-crypto`: SHA-256 and P-256 verification with `BigInt`.                                        |
-| `packages/hot-update/src/node/links.ts`   | `findLinks`: acorn parse of JS, `url()` of CSS, specifier resolution.                               |
-| `packages/hot-update/src/node/release.ts` | `buildRelease`, `publishChannel`, `signPayload`, keys, `contentSecurityPolicy`.                     |
-| `packages/hot-update/src/node/cli.ts`     | `main`: the CLI commands; `bin/hot-update.js` calls it.                                             |
-| `packages/hot-update/templates/`          | Tizen `config.xml`, webOS `appinfo.json` and CSP meta tag, Android WebView and network config.      |
-| `packages/hot-update/src/tauri.ts`        | `./tauri`: `createAppUpdate` (`boot`, `check`, `markReady`, `applyNow`) for desktop and phone apps. |
-| `packages/hot-update/src/app-select.ts`   | `compareVersions`, `decideAppUpdate` (pure: kill, minShell, built-in, bad, rollout, stored).        |
-| `packages/hot-update/tauri/`              | The Rust plugin crate `tauri-plugin-hot-update`: serves the active bundle, `boot.json`, watchdog.   |
-| `examples/host/scripts/release.mjs`       | The example releases (keys, four hello builds, built-in copy, CDN channels).                        |
-| `examples/host/scripts/cdn.mjs`           | The example CDN on :5182.                                                                           |
+| File                                      | What                                                                                                                                                                |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/hot-update/src/hot-update.ts`   | `createHotUpdate`: `start` (launch choice, ready timer), `check`, download, `collect`, the plugin.                                                                  |
+| `packages/hot-update/src/select.ts`       | `decideLaunch` (pure launch choice), `needsStoreUpdate` (minShell + micro's `checkShared`).                                                                         |
+| `packages/hot-update/src/manifest.ts`     | `verifyManifest` (signature, shape, app, channel), `storedName`.                                                                                                    |
+| `packages/hot-update/src/signed.ts`       | The envelope (`openSigned`, `checkChannel`, `PATH`, `storedName`) and, in `signed-types.ts`, the types with no import of micro: `./tauri` must reach no `types.ts`. |
+| `packages/hot-update/src/app-manifest.ts` | `verifyAppManifest`: the app bundle's shape (`kind`, version, paths).                                                                                               |
+| `packages/hot-update/src/loader.ts`       | `rewrite`, `loadOrder`, `createModules`: `blob:` URLs from verified bytes; the run-time registry.                                                                   |
+| `packages/hot-update/src/store.ts`        | `indexedDbStore`: `state`, `releases`, `files` (by SHA-256).                                                                                                        |
+| `packages/hot-update/src/crypto.ts`       | `HotCrypto`, `webCrypto`, base64url and hex helpers.                                                                                                                |
+| `packages/hot-update/src/js-crypto.ts`    | `./js-crypto`: SHA-256 and P-256 verification with `BigInt`.                                                                                                        |
+| `packages/hot-update/src/node/links.ts`   | `findLinks`: acorn parse of JS, `url()` of CSS, specifier resolution.                                                                                               |
+| `packages/hot-update/src/node/release.ts` | `buildRelease`, `publishChannel`, `signPayload`, keys, `contentSecurityPolicy`.                                                                                     |
+| `packages/hot-update/src/node/cli.ts`     | `main`: the CLI commands; `bin/hot-update.js` calls it.                                                                                                             |
+| `packages/hot-update/templates/`          | Tizen `config.xml`, webOS `appinfo.json` and CSP meta tag, Android WebView and network config.                                                                      |
+| `packages/hot-update/src/tauri.ts`        | `./tauri`: `createAppUpdate` (`boot`, `check`, `markReady`, `applyNow`) for desktop and phone apps.                                                                 |
+| `packages/hot-update/src/app-select.ts`   | `compareVersions`, `decideAppUpdate` (pure: kill, minShell, built-in, bad, rollout, stored).                                                                        |
+| `packages/hot-update/tauri/`              | The Rust plugin crate `tauri-plugin-hot-update`: serves the active bundle, `boot.json`, watchdog.                                                                   |
+| `examples/host/scripts/release.mjs`       | The example releases (keys, four hello builds, built-in copy, CDN channels).                                                                                        |
+| `examples/host/scripts/cdn.mjs`           | The example CDN on :5182.                                                                                                                                           |
 
 ## How a launch runs
 

@@ -1,5 +1,5 @@
 import { inRollout } from "./rollout";
-import type { AppChannelRelease } from "./types";
+import type { AppChannelRelease } from "./signed-types";
 
 /**
  * Compares two versions as semver: `major.minor.patch`, numbers compared as numbers, a leading
