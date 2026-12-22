@@ -8,6 +8,7 @@ import { type Host, type ToolSpec, requireTool, runTool } from "./runner";
 import {
   CARGO_TOOL,
   checkSrcTauri,
+  hotUpdatePluginConfig,
   makeIcons,
   mergeJson,
   projectPlugins,
@@ -93,7 +94,8 @@ const ICONS = ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "
 /**
  * The contents of `src-tauri/tauri.conf.json` for the app: name, version, identifier, the window
  * (opening `web.entry`), the built web app as the frontend (`web.dir`, relative to `src-tauri`),
- * the dev server's address, and the icons, with `desktop.tauri` merged over them. `tvs` writes it
+ * the dev server's address, the icons, and the hot-update plugin's settings with `hotUpdate`
+ * (`plugins["hot-update"]`), with `desktop.tauri` merged over them. `tvs` writes it
  * on every desktop build and run, so tvs.config.ts stays the one place to change.
  */
 export function tauriConfig(app: ResolvedConfig): Record<string, unknown> {
@@ -124,7 +126,9 @@ export function tauriConfig(app: ResolvedConfig): Record<string, unknown> {
     },
     bundle,
   };
-  return desktop.tauri ? mergeJson(generated, desktop.tauri) : generated;
+  const hot = hotUpdatePluginConfig(config);
+  const withPlugins = hot ? { ...generated, plugins: { "hot-update": hot } } : generated;
+  return desktop.tauri ? mergeJson(withPlugins, desktop.tauri) : withPlugins;
 }
 
 /** Writes `tauri.conf.json` into the project's `src-tauri/` when it differs, and returns its path. */

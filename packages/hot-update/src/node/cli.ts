@@ -2,13 +2,21 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { webCrypto } from "../crypto";
-import { storedName, verifyManifest } from "../manifest";
-import type { PublicKeyJwk } from "../types";
-import { buildRelease, contentSecurityPolicy, loadPrivateKey, publishChannel, writeKeys } from "./release";
+import { storedName, verifyAppManifest, verifyManifest } from "../manifest";
+import { APP_MANIFEST_FORMAT, type PublicKeyJwk } from "../types";
+import {
+  buildAppRelease,
+  buildRelease,
+  contentSecurityPolicy,
+  loadPrivateKey,
+  publicKeyOf,
+  publishChannel,
+  writeKeys,
+} from "./release";
 import { createHash } from "node:crypto";
 
 /** The CLI's help text. */
-export const USAGE = `hot-update: build, sign and check releases of a mini app for @js-stack/hot-update.
+export const USAGE = `hot-update: build, sign and check releases of a mini app or an app's web bundle for @js-stack/hot-update.
 
   hot-update keygen --out <dir> [--key-id <id>]
       Writes a new ECDSA P-256 key pair: <id>.private.pem (keep it secret, never commit it)
@@ -21,10 +29,22 @@ export const USAGE = `hot-update: build, sign and check releases of a mini app f
       <out>/files/<sha256>.<ext> and <out>/versions/<version>.json. With --channel it also signs
       <out>/<channel>.json. Upload <out> to any static host (keep the old files/).
 
+  hot-update build-app --dir <web build> --out <release folder> --version <version> --app <app id>
+                       [--entry <page>] [--min-shell <native version>] [--channel <name>]
+                       [--rollout <0-100>] [--kill-switch] [--key-id <id>] [--key-file <file>]
+      The same release folder for a whole app's web bundle (@js-stack/hot-update/tauri, the
+      desktop and phone apps): every file of --dir (no source maps, no dot files), the page
+      --entry (default index.html), the lowest native app version --min-shell.
+
+  hot-update public-key [--key-id <id>] [--key-file <file>]
+      Prints the publicKeys entry of the private key ({ "<id>": { kty, crv, x, y } }), so a build
+      can take the public key from the same secret that signs.
+
   hot-update publish --out <release folder> --channel <name> --version <version>
                      [--rollout <0-100>] [--kill-switch] [--key-id <id>] [--key-file <file>]
-      Signs a built version for a channel again: promote it, change its rollout, or turn the
-      kill switch on (--kill-switch) or off (without it).
+      Signs a built version for a channel again: promote it, change its rollout, turn the
+      kill switch on (--kill-switch) or off (without it), or point the channel back at an older
+      version (a rollback; the manifest gets a higher seq, so devices take it).
 
   hot-update csp --cdn <origin> [--html <built index.html>]
       Prints the Content-Security-Policy the store package needs: the CDN in connect-src, blob:
@@ -57,6 +77,7 @@ export async function main(argv: string[], log = console.log, error = console.er
       "kill-switch": { type: "boolean" },
       "min-shell": { type: "string" },
       app: { type: "string" },
+      entry: { type: "string" },
       "key-id": { type: "string" },
       "key-file": { type: "string" },
       "public-key": { type: "string" },
@@ -103,6 +124,33 @@ export async function main(argv: string[], log = console.log, error = console.er
     if (built.signed) log(`Signed ${channel}.json with key "${keyId}".`);
     return 0;
   }
+  if (command === "build-app") {
+    const channel = values.channel;
+    const built = buildAppRelease({
+      dir: required("dir"),
+      out: required("out"),
+      version: required("version"),
+      app: required("app"),
+      entry: values.entry,
+      minShell: values["min-shell"],
+      channel,
+      rollout,
+      killSwitch: values["kill-switch"],
+      privateKey: channel ? loadPrivateKey(values["key-file"]) : undefined,
+      keyId,
+    });
+    const r = built.release;
+    const bytes = r.files.reduce((n, f) => n + f.size, 0);
+    log(
+      `Built ${r.app} ${r.version}: ${r.files.length} files, ${bytes} bytes (${built.written.length} new in files/).`,
+    );
+    if (built.signed) log(`Signed ${channel}.json with key "${keyId}".`);
+    return 0;
+  }
+  if (command === "public-key") {
+    log(JSON.stringify({ [keyId]: publicKeyOf(loadPrivateKey(values["key-file"])) }));
+    return 0;
+  }
   if (command === "publish") {
     const channel = required("channel");
     publishChannel({
@@ -127,10 +175,12 @@ export async function main(argv: string[], log = console.log, error = console.er
     const channel = required("channel");
     const keyFile = JSON.parse(readFileSync(required("public-key"), "utf8")) as { keyId: string; jwk: PublicKeyJwk };
     const text = readFileSync(join(out, `${channel}.json`), "utf8");
-    const app = JSON.parse(JSON.parse(text).payload).app;
+    const envelope = JSON.parse(text);
+    const app = JSON.parse(envelope.payload).app;
     const crypto = webCrypto();
     if (!crypto) throw new Error("This Node has no crypto.subtle.");
-    const release = await verifyManifest(text, { publicKeys: { [keyFile.keyId]: keyFile.jwk }, crypto, app, channel });
+    const verify = envelope.format === APP_MANIFEST_FORMAT ? verifyAppManifest : verifyManifest;
+    const release = await verify(text, { publicKeys: { [keyFile.keyId]: keyFile.jwk }, crypto, app, channel });
     const problems: string[] = [];
     for (const f of release.files) {
       const path = join(out, "files", storedName(f));

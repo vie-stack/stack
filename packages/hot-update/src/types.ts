@@ -101,3 +101,40 @@ export interface PublicKeyJwk {
   y: string;
   [key: string]: unknown;
 }
+
+/** The `format` of a signed channel manifest of a whole app's web bundle (`@js-stack/hot-update/tauri`). */
+export const APP_MANIFEST_FORMAT = "js-stack-hot-update/app/1";
+
+/**
+ * A built version of a whole app's web bundle (the desktop and phone apps `tvs` builds), as the CLI
+ * records it (`versions/<version>.json`). The app's own files, served at its own origin once
+ * verified: no links are recorded, nothing is rewritten.
+ */
+export interface AppRelease {
+  /** Always `"app"`: a whole web bundle, not a mini app. */
+  kind: "app";
+  /** The app's identifier (Tauri's `identifier`, `tvs.config.ts`'s `id`). */
+  app: string;
+  /** The bundle's version, compared as semver with the one built into the app (a git tag's `1.4.2`). */
+  version: string;
+  /** When the CLI built it (ISO 8601). */
+  builtAt: string;
+  /** The page the app opens, a path of `files` (`index.html`). */
+  entry: string;
+  /** The lowest native app (store package) version that can run it, compared as semver. */
+  minShell?: string;
+  /** Every file of the bundle. */
+  files: ReleaseFile[];
+}
+
+/** What an app channel serves (`<channel>.json`, signed): the bundle plus how it is rolled out. */
+export interface AppChannelRelease extends AppRelease {
+  /** The channel this manifest is for. The client refuses another one. */
+  channel: string;
+  /** Grows with every manifest published on the channel; the client refuses a lower one. */
+  seq: number;
+  /** Percent of devices (0 to 100, two decimals) that take this bundle. */
+  rollout: number;
+  /** The kill switch: devices go back to the bundle built into the app until it is off. */
+  killSwitch: boolean;
+}

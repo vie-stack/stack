@@ -1,0 +1,3 @@
+[default]
+description = "Read the update state, write a verified bundle, switch to it, and mark it ready."
+permissions = ["allow-state", "allow-stage", "allow-commit", "allow-discard", "allow-apply", "allow-ready"]

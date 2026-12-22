@@ -2,13 +2,17 @@
   "name": "@js-stack/hot-update",
   "version": "0.0.0",
   "license": "AGPL-3.0-only",
-  "description": "Updates the web part of a TV app (mini apps on @js-stack/micro) without a store release: signed releases from a static CDN, stored in IndexedDB, applied on the next launch, every chunk verified before it runs, rollback when a version does not start.",
+  "description": "Updates the web part of an app without a store release: mini apps on @js-stack/micro on TVs (signed releases from a static CDN, stored in IndexedDB, every chunk verified before it runs, rollback when a version does not start), and the whole web bundle of the desktop and phone apps tvs builds (@js-stack/hot-update/tauri with its Tauri plugin).",
   "type": "module",
   "sideEffects": false,
   "files": [
     "dist",
     "bin",
-    "templates"
+    "templates",
+    "tauri/Cargo.toml",
+    "tauri/build.rs",
+    "tauri/src",
+    "tauri/permissions"
   ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -23,6 +27,10 @@
     "./js-crypto": {
       "types": "./dist/js-crypto.d.ts",
       "import": "./dist/js-crypto.js"
+    },
+    "./tauri": {
+      "types": "./dist/tauri.d.ts",
+      "import": "./dist/tauri.js"
     },
     "./node": {
       "types": "./dist/node.d.ts",

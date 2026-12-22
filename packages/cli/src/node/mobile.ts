@@ -9,6 +9,7 @@ import {
   CARGO_TOOL,
   checkSrcTauri,
   crateName,
+  hotUpdatePluginConfig,
   libName,
   makeIcons,
   mergeJson,
@@ -72,7 +73,8 @@ export function mobileIdentifier(config: TvsConfig): string {
  * The contents of the mobile project's `src-tauri/tauri.conf.json`: name, version, identifier, the
  * window (opening `web.entry`), the built web app as the frontend, the dev server, the icons, the
  * Android and iOS settings, and the settings of the mobile shell (`plugins.tvs-mobile`: theme color,
- * orientation), with `mobile.tauri` merged over them. `tvs` writes it on every mobile build and
+ * orientation) and, with `hotUpdate`, of the hot-update plugin (`plugins["hot-update"]`), with
+ * `mobile.tauri` merged over them. `tvs` writes it on every mobile build and
  * run, so tvs.config.ts stays the one place to change.
  */
 export function mobileTauriConfig(app: ResolvedConfig): Record<string, unknown> {
@@ -88,6 +90,7 @@ export function mobileTauriConfig(app: ResolvedConfig): Record<string, unknown> 
   if (config.description) bundle.shortDescription = config.description;
   if (config.vendor) bundle.publisher = config.vendor;
   const shell: Record<string, unknown> = { orientation: mobile.orientation ?? "any" };
+  const hot = hotUpdatePluginConfig(config);
   if (mobile.themeColor) shell.themeColor = mobile.themeColor;
   const generated = {
     productName: config.name,
@@ -96,7 +99,7 @@ export function mobileTauriConfig(app: ResolvedConfig): Record<string, unknown> 
     build: { frontendDist, devUrl: mobile.devUrl ?? MOBILE_DEV_URL },
     app: { windows: [{ title: config.name, url: config.web?.entry ?? "index.html" }] },
     bundle,
-    plugins: { "tvs-mobile": shell },
+    plugins: { "tvs-mobile": shell, ...(hot ? { "hot-update": hot } : {}) },
   };
   return mobile.tauri ? mergeJson(generated, mobile.tauri) : generated;
 }

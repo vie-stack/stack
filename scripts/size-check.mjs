@@ -19,6 +19,9 @@
 //   by an app's nativescript/ project).
 //   plain-native (@vie-stack/native's root: isNativeApp, the errors) holds none of its plugins'
 //   subpaths, and no other plain app holds anything of it.
+//   plain-hot-update-tauri (@js-stack/hot-update/tauri, a desktop or phone app's whole bundle) holds
+//   nothing of micro nor of hot-update's mini app side (the loader, the IndexedDB store), and no
+//   other plain app holds its module.
 //   No app holds anything of @vie-stack/cli (a devDependency: tvs.config.ts and the tvs binary run
 //   in Node, never in the app).
 // - Every other app shows what one subpath costs on top of the plain app its first comment names
@@ -37,7 +40,7 @@ const baselineFile = fileURLToPath(new URL("./size-baseline.json", import.meta.u
 const write = process.argv.includes("--write");
 // Modules of the opt-in subpaths, in the packages' dist.
 const OPT_IN =
-  /\/(micro\/dist\/(solid|vite|polyfills)|hot-update\/dist\/(js-crypto|node|node\/[\w-]+)|api\/dist\/(auth|solid)|renderer\/dist\/(animation|glide|virtual|stats|image-url|dynamic-texture|backdrop|resize|subpixel|solid|solid\/jsx-runtime|solid\/nav)|focus\/dist\/(repeat|memory)|native\/dist\/(photos|share|pick))\.js$/;
+  /\/(micro\/dist\/(solid|vite|polyfills)|hot-update\/dist\/(js-crypto|tauri|node|node\/[\w-]+)|api\/dist\/(auth|solid)|renderer\/dist\/(animation|glide|virtual|stats|image-url|dynamic-texture|backdrop|resize|subpixel|solid|solid\/jsx-runtime|solid\/nav)|focus\/dist\/(repeat|memory)|native\/dist\/(photos|share|pick))\.js$/;
 // Modules of the host side, which a mini app's entry must not pull in.
 const HOST_SIDE = /\/(micro\/dist\/(host|compat|errors|index)|hot-update\/dist\/[\w/-]+)\.js$/;
 // Modules of @vie-stack/nativescript, the Apple TV host, which no size app (no web app) may hold.
@@ -95,7 +98,9 @@ for (const file of apps) {
   if (name.startsWith("plain-")) {
     const leaked = r.modules.filter(
       (m) =>
-        OPT_IN.test(m) ||
+        (OPT_IN.test(m) && !(name === "plain-hot-update-tauri" && /\/hot-update\/dist\/tauri\.js$/.test(m))) ||
+        (name === "plain-hot-update-tauri" &&
+          /\/(micro\/dist\/|hot-update\/dist\/(hot-update|loader|store|select|index)\.js$)/.test(m)) ||
         (name === "plain-remote" && HOST_SIDE.test(m)) ||
         (name === "plain-host" && /\/hot-update\/dist\//.test(m)) ||
         (name !== "plain-api" && /\/api\/dist\//.test(m)) ||

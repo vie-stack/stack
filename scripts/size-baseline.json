@@ -15,6 +15,10 @@
     "min": 22234,
     "gzip": 8347
   },
+  "plain-hot-update-tauri": {
+    "min": 10281,
+    "gzip": 4298
+  },
   "plain-player-hls": {
     "min": 6690,
     "gzip": 3126

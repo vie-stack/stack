@@ -4,6 +4,7 @@ import type { PlatformName } from "../config";
 import { buildWeb, doctor, formatDevices, formatDoctor, initConfig } from "./commands";
 import { hostDesktop, initDesktop, linuxPlatform, macPlatform, windowsPlatform } from "./desktop";
 import { androidPlatform, initMobile, iosPlatform } from "./mobile";
+import { releaseHotUpdate } from "./release";
 import { TvsError } from "./errors";
 import { loadConfig } from "./load-config";
 import type { Platform, PlatformContext } from "./platform";
@@ -67,6 +68,14 @@ export const USAGE = `tvs: build, package, install and run vie-stack apps on TVs
       tauri dev, a window on the dev server (desktop.devCommand, default vite on port 1420).
       android, ios: tauri android|ios dev on a running emulator, a virtual device, a simulator or
       --device <serial|name>, on the dev server (mobile.devCommand, default vite --host, port 1420).
+
+  tvs release [--version <version>] [--channel <name>] [--rollout <0-100>] [--kill-switch]
+              [--key-id <id>] [--skip-web]
+      Hot updates of the desktop and phone apps (hotUpdate in the config): runs the web build,
+      then writes the release of the web bundle to hotUpdate.out (default <outDir>/updates):
+      files/<sha256>, versions/<version>.json (--version, default the config's version; a tag's
+      v is dropped) and, with --channel, the signed <channel>.json (the private key comes from
+      HOT_UPDATE_PRIVATE_KEY). Host the folder as it is; keep its old files.
 
   tvs devices
       Lists the devices each SDK sees (sdb devices, ares-setup-device --list, Apple TV simulators,
@@ -142,6 +151,11 @@ async function route(argv: string[], options: MainOptions, log: (line: string) =
         debug: { type: "boolean" },
         simulator: { type: "boolean" },
         target: { type: "string" },
+        version: { type: "string" },
+        channel: { type: "string" },
+        rollout: { type: "string" },
+        "kill-switch": { type: "boolean" },
+        "key-id": { type: "string" },
       },
       strict: true,
     });
@@ -260,6 +274,28 @@ async function route(argv: string[], options: MainOptions, log: (line: string) =
         const file = await p.build(ctx, buildOptions);
         log(`${p.title}: ${file}`);
       }
+      return 0;
+    }
+    case "release": {
+      if (positionals.length) throw new TvsError("BAD_ARGS", "tvs release takes no platform. Run tvs --help.");
+      const rollout = values.rollout === undefined ? undefined : Number(values.rollout);
+      if (rollout !== undefined && !(rollout >= 0 && rollout <= 100))
+        throw new TvsError("BAD_ARGS", "--rollout must be a percent from 0 to 100.");
+      const ctx = await context();
+      if (!values["skip-web"]) await buildWeb(ctx);
+      const r = await releaseHotUpdate(
+        ctx.app,
+        {
+          version: values.version,
+          channel: values.channel,
+          rollout,
+          killSwitch: values["kill-switch"],
+          keyId: values["key-id"],
+        },
+        host.env,
+      );
+      log(`Hot update ${r.version}: ${r.files} files, ${r.bytes} bytes (${r.written} new) in ${r.out}.`);
+      if (r.channel) log(`Signed ${r.channel}.json: devices on that channel take ${r.version}.`);
       return 0;
     }
     case "install": {
