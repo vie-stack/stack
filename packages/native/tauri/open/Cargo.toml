@@ -1,0 +1,16 @@
+[package]
+name = "tauri-plugin-tvs-open"
+version = "0.0.0"
+description = "Opens a web address in the system's browser (macOS, Windows, Linux, Android, iOS), for @vie-stack/native/open."
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+links = "tauri-plugin-tvs-open"
+
+[dependencies]
+tauri = { version = "2" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

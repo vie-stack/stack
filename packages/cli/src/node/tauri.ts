@@ -138,6 +138,7 @@ export const NATIVE_PLUGINS: Record<NativePluginName, TauriPluginCrate> = {
     permission: "tvs-share:default",
   },
   pick: { crate: "tauri-plugin-tvs-pick", pkg: "@vie-stack/native", dir: "tauri/pick", permission: "tvs-pick:default" },
+  open: { crate: "tauri-plugin-tvs-open", pkg: "@vie-stack/native", dir: "tauri/open", permission: "tvs-open:default" },
 };
 
 /**

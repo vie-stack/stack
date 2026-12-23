@@ -202,6 +202,12 @@ describe("plugins in the Tauri project", () => {
     expect(pluginCapability(projectPlugins({ ...config, plugins: ["share"] }, false))?.permissions).toEqual([
       "tvs-share:default",
     ]);
+    expect(pluginCapability(projectPlugins({ ...config, plugins: ["open"] }, false))?.permissions).toEqual([
+      "tvs-open:default",
+    ]);
+    expect(() => resolveConfig({ ...config, plugins: ["opener"] } as never, "/a/tvs.config.ts")).toThrow(
+      /plugins must be a list of photos, share, pick, open/,
+    );
     expect(projectPlugins({ ...config, desktop: { singleInstance: false } }, false)).toEqual([]);
     expect(() => resolveConfig({ ...config, desktop: { singleInstance: "yes" } } as never, "/a/tvs.config.ts")).toThrow(
       /desktop.singleInstance must be true or false/,
