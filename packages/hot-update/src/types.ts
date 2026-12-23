@@ -1,42 +1,7 @@
 import type { RemoteShared } from "@js-stack/micro";
+import type { ReleaseFile } from "./signed-types";
 
-/** The `format` of a signed channel manifest this version of the package reads. */
-export const MANIFEST_FORMAT = "js-stack-hot-update/1";
-
-/**
- * A place in a JavaScript or CSS file that points at another file, found by the CLI when it
- * builds the release (it parses every file), so the client can load the file from verified bytes
- * without parsing it. Offsets count UTF-16 code units of the decoded text (JavaScript string
- * indexes), end excluded. The kinds:
- *
- * - `["s", start, end, target]`: a static `import`/`export ... from "<specifier>"`; the span is the
- *   string literal. Replaced by the `blob:` URL of `target`.
- * - `["d", start, end, target]`: a dynamic `import("<specifier>")` with a constant specifier; the
- *   span is the argument. Replaced by a lookup of `target`'s `blob:` URL when it runs.
- * - `["u", start, end, "", argStart, argEnd]`: `new URL(<arg>, import.meta.url)`; the span is the
- *   whole expression. Resolved when it runs: a file of the release gives its `blob:` URL.
- * - `["m", start, end]`: any other `import.meta`; replaced by an object with the file's virtual
- *   `url` and a `resolve` that works like the `u` kind.
- * - `["c", start, end, target]`: a CSS `url(...)`; replaced by `url("<blob: URL of target>")`.
- */
-export type Link =
-  | [kind: "s" | "d" | "c", start: number, end: number, target: string]
-  | [kind: "u", start: number, end: number, target: "", argStart: number, argEnd: number]
-  | [kind: "m", start: number, end: number];
-
-/** One file of a release. */
-export interface ReleaseFile {
-  /** Its path in the built mini app, relative, with `/` (`remoteEntry.js`, `assets/entry-x1y2.js`). */
-  path: string;
-  /** SHA-256 of its bytes, lowercase hex. Also its name on the CDN: `files/<sha256><ext>`. */
-  sha256: string;
-  /** Its size in bytes. */
-  size: number;
-  /** Its MIME type (`text/javascript`, `text/css`, `image/png`, ...). */
-  type: string;
-  /** Where it points at other files of the release (JavaScript and CSS only). */
-  links?: Link[];
-}
+export * from "./signed-types";
 
 /** A built version of one mini app, as the CLI records it (`versions/<version>.json`). */
 export interface Release {
@@ -79,25 +44,4 @@ export interface ChannelRelease extends Release {
    * built-in version from the next launch, until a manifest without it is published.
    */
   killSwitch: boolean;
-}
-
-/** A signed channel manifest, as served on the CDN and in the store package. */
-export interface SignedManifest {
-  /** {@link MANIFEST_FORMAT}. */
-  format: string;
-  /** Which key signed it (a key of the client's `publicKeys`). */
-  keyId: string;
-  /** ECDSA P-256 with SHA-256 over the UTF-8 bytes of `payload`: `r` and `s`, 32 bytes each, base64url. */
-  signature: string;
-  /** The {@link ChannelRelease} as a JSON string: the exact bytes that were signed. */
-  payload: string;
-}
-
-/** An ECDSA P-256 public key as a JWK (`{ kty: "EC", crv: "P-256", x, y }`). */
-export interface PublicKeyJwk {
-  kty: "EC";
-  crv: "P-256";
-  x: string;
-  y: string;
-  [key: string]: unknown;
 }

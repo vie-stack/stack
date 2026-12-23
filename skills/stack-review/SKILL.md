@@ -57,6 +57,9 @@ Present the review in this order:
 - [ ] Launch choice changes are in `decideLaunch` with tests; rollback still reaches the last
       good or the built-in version.
 - [ ] No private key or `.keys/` folder in the diff.
+- [ ] Desktop and phone apps: a change to the launch choice or rollback is made in the crate and
+      in `launch`/`rollBack` of `src/app-indexeddb.ts` alike; `plain-hot-update-tauri` does not grow
+      for the IndexedDB fallback.
 
 ### The tvs CLI (see `stack-cli`)
 

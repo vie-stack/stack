@@ -1,11 +1,14 @@
-import { createHash, createPrivateKey, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type { RemoteShared } from "@js-stack/micro";
 import { loadOrder } from "../loader";
 import { storedName } from "../manifest";
 import {
+  APP_MANIFEST_FORMAT,
   MANIFEST_FORMAT,
+  type AppChannelRelease,
+  type AppRelease,
   type ChannelRelease,
   type PublicKeyJwk,
   type Release,
@@ -205,6 +208,144 @@ export function buildRelease(options: BuildReleaseOptions): BuiltRelease {
   return out;
 }
 
+/** Files of an app's web build that are not part of its bundle: source maps, dot files, the hot-update release folder. */
+export const APP_SKIPPED = [/\.map$/, /(^|\/)\./];
+
+/** Options of {@link buildAppRelease}. */
+export interface BuildAppReleaseOptions {
+  /** The app's web build (Vite's `dist`), as the desktop and phone apps serve it. */
+  dir: string;
+  /** The release folder to write into (kept between builds: files already there are not written again). */
+  out: string;
+  /** The bundle's version (a git tag without its `v`: `1.4.2`). */
+  version: string;
+  /** The app's identifier (`tvs.config.ts`'s `id`, Tauri's `identifier`). */
+  app: string;
+  /** The page the app opens. Default `"index.html"`. */
+  entry?: string;
+  /** The lowest native app version that can run it. */
+  minShell?: string;
+  /** Paths (relative to `dir`, with `/`) to leave out, besides {@link APP_SKIPPED}. */
+  skip?: RegExp[];
+  /** Also publish it on this channel (see {@link publishChannel}). */
+  channel?: string;
+  /** Rollout percent when publishing. Default `100`. */
+  rollout?: number;
+  /** The kill switch when publishing. Default `false`. */
+  killSwitch?: boolean;
+  /** The private key to sign with (when publishing). */
+  privateKey?: KeyObject | string;
+  /** The id of that key, as the apps know it. */
+  keyId?: string;
+}
+
+/** What {@link buildAppRelease} made. */
+export interface BuiltAppRelease {
+  release: AppRelease;
+  /** Files written to `files/` (the others were there already). */
+  written: string[];
+  /** The signed channel manifest, when a channel was given. */
+  signed?: SignedManifest;
+  /**
+   * Why the bundle cannot run from IndexedDB (`./app-indexeddb`): links of its JavaScript or CSS
+   * that could not be resolved to its files. Empty when it can (`blob: true` in the release).
+   */
+  warnings: string[];
+}
+
+/**
+ * Builds the release of a whole app's web bundle (for `@js-stack/hot-update/tauri`): hashes every
+ * file of the web build and writes the same release folder as {@link buildRelease}:
+ * `<out>/files/<sha256>.<ext>`, `<out>/versions/<version>.json` and, with `channel`, the signed
+ * `<out>/<channel>.json`. Nothing is rewritten: the app serves the files at its own origin.
+ */
+export function buildAppRelease(options: BuildAppReleaseOptions): BuiltAppRelease {
+  const dir = options.dir;
+  const entry = options.entry || "index.html";
+  if (!existsSync(join(dir, entry))) throw new Error(`${dir} has no ${entry}: build the web app first.`);
+  const skip = APP_SKIPPED.concat(options.skip || []);
+  const outRel = relative(dir, options.out).split(sep).join("/");
+  const inside = outRel && !outRel.startsWith("..") ? outRel + "/" : undefined;
+  const paths = listFiles(dir).filter((p) => !skip.some((re) => re.test(p)) && !(inside && p.startsWith(inside)));
+  const files: ReleaseFile[] = [];
+  const data: Record<string, Buffer> = {};
+  const pathSet = new Set(paths);
+  const warnings: string[] = [];
+  for (const path of paths) {
+    if (/:|\\/.test(path)) throw new Error(`"${path}" in ${dir} cannot be a file of a bundle (":" or "\\").`);
+    const bytes = readFileSync(join(dir, path));
+    data[path] = bytes;
+    const file: ReleaseFile = {
+      path,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      size: bytes.length,
+      type: mimeType(path),
+    };
+    // The links the IndexedDB path (`./app-indexeddb`) rewrites to run the bundle from `blob:` URLs.
+    if (/\.(m?js|css)$/i.test(path)) {
+      const found = findLinks(path, bytes.toString("utf8"), { paths: pathSet });
+      warnings.push(...found.errors);
+      if (found.links.length) file.links = found.links;
+    }
+    files.push(file);
+  }
+  try {
+    loadOrder(files);
+  } catch (error) {
+    warnings.push((error as Error).message);
+  }
+  // A style sheet named by its path in a script is added to the page by URL (Vite's preload helper
+  // does so for the CSS of a lazy chunk): from blob: URLs it would load from the app as installed.
+  const sheets = paths.filter((p) => /\.css$/i.test(p));
+  for (const path of paths)
+    if (/\.m?js$/i.test(path))
+      for (const sheet of sheets)
+        if (data[path].includes(`"${sheet}"`) || data[path].includes(`"/${sheet}"`))
+          warnings.push(`${path} names ${sheet} by its path (a lazy chunk's CSS?): set build.cssCodeSplit to false.`);
+  const release: AppRelease = {
+    kind: "app",
+    app: options.app,
+    version: safe(options.version),
+    builtAt: new Date().toISOString(),
+    entry,
+    ...(options.minShell ? { minShell: options.minShell } : {}),
+    ...(warnings.length ? {} : { blob: true as const }),
+    files,
+  };
+  mkdirSync(join(options.out, "files"), { recursive: true });
+  mkdirSync(join(options.out, "versions"), { recursive: true });
+  const written: string[] = [];
+  for (const f of files) {
+    const target = join(options.out, "files", storedName(f));
+    if (existsSync(target)) continue;
+    writeFileSync(target, data[f.path]);
+    written.push(storedName(f));
+  }
+  writeFileSync(join(options.out, "versions", `${options.version}.json`), JSON.stringify(release, null, 2) + "\n");
+  const out: BuiltAppRelease = { release, written, warnings };
+  if (options.channel) {
+    out.signed = publishChannel({
+      out: options.out,
+      channel: options.channel,
+      version: options.version,
+      rollout: options.rollout,
+      killSwitch: options.killSwitch,
+      privateKey: need(options.privateKey),
+      keyId: options.keyId,
+    });
+  }
+  return out;
+}
+
+/** The public key (a JWK) of a private key, so a build can get it from the same secret that signs. */
+export function publicKeyOf(privateKey: KeyObject | string): PublicKeyJwk {
+  const key = typeof privateKey === "string" ? createPrivateKey(privateKey) : privateKey;
+  const jwk = createPublicKey(key).export({ format: "jwk" }) as { x: string; y: string; crv: string };
+  if (jwk.crv !== "P-256")
+    throw new Error("The private key is not an ECDSA P-256 key: make one with `hot-update keygen`.");
+  return { kty: "EC", crv: "P-256", x: jwk.x, y: jwk.y };
+}
+
 /** Options of {@link publishChannel}. */
 export interface PublishChannelOptions {
   /** The release folder. */
@@ -232,31 +373,41 @@ export interface PublishChannelOptions {
 export function publishChannel(options: PublishChannelOptions): SignedManifest {
   const versionFile = join(options.out, "versions", `${safe(options.version)}.json`);
   if (!existsSync(versionFile)) throw new Error(`Version ${options.version} is not built in ${options.out}.`);
-  const release: Release = JSON.parse(readFileSync(versionFile, "utf8"));
+  const release: Release | AppRelease = JSON.parse(readFileSync(versionFile, "utf8"));
   const rollout = options.rollout === undefined ? 100 : options.rollout;
   if (!(rollout >= 0 && rollout <= 100)) throw new Error(`The rollout must be 0 to 100 (got ${options.rollout}).`);
   const channelFile = join(options.out, `${safe(options.channel)}.json`);
   let seq = Date.now();
   if (existsSync(channelFile)) {
     try {
-      const previous = JSON.parse(JSON.parse(readFileSync(channelFile, "utf8")).payload) as ChannelRelease;
+      const previous = JSON.parse(JSON.parse(readFileSync(channelFile, "utf8")).payload) as { seq: number };
       if (previous.seq >= seq) seq = previous.seq + 1;
     } catch {}
   }
-  const payload: ChannelRelease = {
+  const payload: ChannelRelease | AppChannelRelease = {
     ...release,
     channel: options.channel,
     seq,
     rollout: Math.round(rollout * 100) / 100,
     killSwitch: !!options.killSwitch,
   };
-  const signed = signPayload(JSON.stringify(payload), options.privateKey, options.keyId || "default");
+  const format = "kind" in release && release.kind === "app" ? APP_MANIFEST_FORMAT : MANIFEST_FORMAT;
+  const signed = signPayload(JSON.stringify(payload), options.privateKey, options.keyId || "default", format);
   writeFileSync(channelFile, JSON.stringify(signed, null, 2) + "\n");
   return signed;
 }
 
-/** Signs a payload (a JSON string) into a {@link SignedManifest}: ECDSA P-256 / SHA-256, `r` and `s` in base64url. */
-export function signPayload(payload: string, privateKey: KeyObject | string, keyId: string): SignedManifest {
+/**
+ * Signs a payload (a JSON string) into a {@link SignedManifest}: ECDSA P-256 / SHA-256, `r` and `s`
+ * in base64url. `format` is `MANIFEST_FORMAT` (a mini app, the default) or `APP_MANIFEST_FORMAT`
+ * (an app's web bundle).
+ */
+export function signPayload(
+  payload: string,
+  privateKey: KeyObject | string,
+  keyId: string,
+  format: string = MANIFEST_FORMAT,
+): SignedManifest {
   const key = typeof privateKey === "string" ? createPrivateKey(privateKey) : privateKey;
   if (
     key.asymmetricKeyType !== "ec" ||
@@ -265,7 +416,7 @@ export function signPayload(payload: string, privateKey: KeyObject | string, key
     throw new Error("The private key is not an ECDSA P-256 key: make one with `hot-update keygen`.");
   }
   const signature = sign("sha256", Buffer.from(payload, "utf8"), { key, dsaEncoding: "ieee-p1363" });
-  return { format: MANIFEST_FORMAT, keyId, signature: signature.toString("base64url"), payload };
+  return { format, keyId, signature: signature.toString("base64url"), payload };
 }
 
 /** A new ECDSA P-256 key pair: the private key as PKCS#8 PEM (keep it secret), the public one as a JWK (ship it in the app). */

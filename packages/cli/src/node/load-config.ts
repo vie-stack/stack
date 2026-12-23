@@ -148,6 +148,8 @@ export function resolveConfig(value: unknown, file: string): ResolvedConfig {
       problems.push("desktop.devCommand must be a command line or false");
     if (d.devUrl !== undefined && !/^https?:\/\/[^\s/]+/.test(String(d.devUrl)))
       problems.push(`desktop.devUrl must be an http:// or https:// address (got ${JSON.stringify(d.devUrl)})`);
+    if (d.singleInstance !== undefined && typeof d.singleInstance !== "boolean")
+      problems.push(`desktop.singleInstance must be true or false (got ${JSON.stringify(d.singleInstance)})`);
   }
   if (c.mobile) {
     const m = c.mobile;
@@ -209,6 +211,21 @@ export function resolveConfig(value: unknown, file: string): ResolvedConfig {
     const known = ["photos", "share", "pick"];
     if (!Array.isArray(c.plugins) || c.plugins.some((p) => !known.includes(p)))
       problems.push(`plugins must be a list of ${known.join(", ")} (got ${JSON.stringify(c.plugins)})`);
+  }
+  if (c.hotUpdate !== undefined && typeof c.hotUpdate !== "boolean") {
+    const h = c.hotUpdate;
+    if (!h || typeof h !== "object") problems.push("hotUpdate must be true, false or an object");
+    else {
+      if (h.out !== undefined && !str(h.out)) problems.push("hotUpdate.out must be a folder");
+      if (h.app !== undefined && !(str(h.app) && /^[A-Za-z][\w-]*(\.[\w-]+)+$/.test(h.app)))
+        problems.push("hotUpdate.app must be a reverse-DNS app identifier");
+      if (h.minShell !== undefined && !/^\d+(\.\d+){0,2}([-+][\w.-]+)?$/.test(String(h.minShell)))
+        problems.push(`hotUpdate.minShell must be a version such as "1.2.0" (got ${JSON.stringify(h.minShell)})`);
+      if (h.readyTimeout !== undefined && !(Number.isInteger(h.readyTimeout) && h.readyTimeout >= 0))
+        problems.push("hotUpdate.readyTimeout must be a whole number of milliseconds (0 turns the watchdog off)");
+      if (h.maxStarts !== undefined && !(Number.isInteger(h.maxStarts) && h.maxStarts >= 1))
+        problems.push("hotUpdate.maxStarts must be a whole number of 1 or more");
+    }
   }
   if (problems.length) {
     throw new TvsError("BAD_CONFIG", `${basename(file)} is not valid:\n  - ${problems.join("\n  - ")}`);

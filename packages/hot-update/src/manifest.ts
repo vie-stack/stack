@@ -1,18 +1,10 @@
-import { fromBase64Url, utf8, type HotCrypto } from "./crypto";
 import { HotUpdateError } from "./errors";
-import { MANIFEST_FORMAT, type ChannelRelease, type PublicKeyJwk, type SignedManifest } from "./types";
+import { checkChannel, openSigned, PATH, type VerifyOptions } from "./signed";
+import { MANIFEST_FORMAT, type ChannelRelease } from "./types";
 
-/** What {@link verifyManifest} checks the payload against. */
-export interface VerifyOptions {
-  /** The public keys the app trusts, by key id. */
-  publicKeys: Record<string, PublicKeyJwk>;
-  /** The crypto to verify with. */
-  crypto: HotCrypto;
-  /** The mini app the manifest must be for. */
-  app: string;
-  /** The channel the manifest must be for. Not checked when left out. */
-  channel?: string;
-}
+export { verifyAppManifest } from "./app-manifest";
+export { storedName } from "./signed";
+export type { VerifyOptions } from "./signed";
 
 /**
  * Parses a signed channel manifest (the text of `<channel>.json`), checks its signature with one
@@ -22,61 +14,11 @@ export interface VerifyOptions {
  */
 export async function verifyManifest(text: string, options: VerifyOptions): Promise<ChannelRelease> {
   const { app } = options;
-  let signed: SignedManifest;
-  try {
-    signed = JSON.parse(text);
-  } catch (error) {
-    throw new HotUpdateError("BAD_MANIFEST", `The manifest of mini app "${app}" is not JSON.`, app, error);
-  }
-  if (!signed || signed.format !== MANIFEST_FORMAT) {
-    const got = signed && signed.format;
-    throw new HotUpdateError(
-      "BAD_MANIFEST",
-      `The manifest of mini app "${app}" has format ${JSON.stringify(got)}; this client reads "${MANIFEST_FORMAT}". ` +
-        `Build it with the CLI of the same @js-stack/hot-update version.`,
-      app,
-    );
-  }
-  if (typeof signed.payload !== "string" || typeof signed.signature !== "string") {
-    throw new HotUpdateError("BAD_MANIFEST", `The manifest of mini app "${app}" has no payload or signature.`, app);
-  }
-  const key = Object.prototype.hasOwnProperty.call(options.publicKeys, signed.keyId)
-    ? options.publicKeys[signed.keyId]
-    : undefined;
-  if (!key) {
-    throw new HotUpdateError(
-      "BAD_SIGNATURE",
-      `The manifest of mini app "${app}" is signed with key "${signed.keyId}", which this app does not trust ` +
-        `(it knows: ${Object.keys(options.publicKeys).join(", ") || "none"}).`,
-      app,
-    );
-  }
-  let signature: Uint8Array;
-  try {
-    signature = fromBase64Url(signed.signature);
-  } catch {
-    throw new HotUpdateError("BAD_SIGNATURE", `The signature of mini app "${app}"'s manifest is not base64url.`, app);
-  }
-  const ok = signature.length === 64 && (await options.crypto.verify(key, signature, utf8(signed.payload)));
-  if (!ok) {
-    throw new HotUpdateError(
-      "BAD_SIGNATURE",
-      `The signature of mini app "${app}"'s manifest does not match its content (key "${signed.keyId}").`,
-      app,
-    );
-  }
-  const release = checkRelease(JSON.parse(signed.payload), app);
-  if (options.channel !== undefined && release.channel !== options.channel) {
-    throw new HotUpdateError(
-      "BAD_MANIFEST",
-      `The manifest fetched for channel "${options.channel}" of mini app "${app}" is for channel "${release.channel}".`,
-      app,
-    );
-  }
+  const payload = await openSigned(text, options, MANIFEST_FORMAT, `mini app "${app}"`);
+  const release = checkRelease(payload, app);
+  checkChannel(release.channel, options, `mini app "${app}"`);
   return release;
 }
-
-const PATH = /^(?!\/)(?!.*(^|\/)\.\.?(\/|$))[^\\?#]+$/;
 
 /** Checks the shape of a signed payload (after the signature): fields, types, paths and hashes. */
 function checkRelease(value: unknown, app: string): ChannelRelease {
@@ -107,10 +49,4 @@ function checkRelease(value: unknown, app: string): ChannelRelease {
       if ((link[0] === "s" || link[0] === "d" || link[0] === "c") && !paths[link[3]])
         throw bad(`"${f.path}" points at "${link[3]}", which is not one of its files`);
   return r;
-}
-
-/** The file name a release file has on the CDN, under `files/`: its SHA-256 and the extension of its path. */
-export function storedName(file: { path: string; sha256: string }): string {
-  const m = /\.[A-Za-z0-9]{1,8}$/.exec(file.path);
-  return file.sha256 + (m ? m[0].toLowerCase() : "");
 }

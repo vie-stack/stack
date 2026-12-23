@@ -37,6 +37,7 @@ Node 22.12 or later. The SDKs are installed apart, and only for the platforms yo
 | `tvs build <tizen\|webos\|tvos\|mac\|windows\|linux\|desktop\|android\|ios\|all>`            | Runs the web build (`web.command`), then packages. `desktop` is the desktop platform of this computer's OS. `all` is `tizen`, `webos` and this computer's desktop platform when the app has a Tauri project, with one web build (phones are built on their own). Options: `--skip-web`, `--profile <name>`, `--packager <auto\|ares\|builtin>`; for phones `--debug`, `--simulator` (iOS), `--target <list>`. |
 | `tvs install <tizen\|webos\|android> [--device <name>]`                                      | Installs the package `tvs build` wrote (Android: the newest signed or debug APK, with `adb install -r`).                                                                                                                                                                                                                                                                                                      |
 | `tvs run <tizen\|webos\|tvos\|mac\|windows\|linux\|desktop\|android\|ios> [--device <name>]` | Builds (unless `--no-build`), installs and starts the app. `--skip-web` skips only the web build. A desktop or phone platform opens the app on the web dev server instead (`tauri dev`), on an emulator, a simulator or a connected phone.                                                                                                                                                                    |
+| `tvs release [--version <v>] [--channel <name>]`                                             | Hot updates of the desktop and phone apps (`hotUpdate`): the web build, then the signed release of the web bundle (see [Hot updates](#hot-updates)).                                                                                                                                                                                                                                                          |
 | `tvs devices`                                                                                | The devices each SDK sees: `sdb devices`, `ares-setup-device --list`, the Apple TV and iOS simulators, `adb devices` and the Android virtual devices, this computer for its desktop platform.                                                                                                                                                                                                                 |
 | `tvs doctor`                                                                                 | Which tools are installed (`tizen`, `sdb`, `ares-*`, `ns`, `xcodebuild`, `xcrun`; `rustc`, `cargo`, `tauri` and this OS's desktop needs; the Rust targets, the JDK, the Android SDK and NDK, `adb`, Xcode and XcodeGen for phones), which are missing or broken, and how to get them.                                                                                                                         |
 
@@ -112,18 +113,19 @@ that runs the app on Apple TV (see [`@vie-stack/nativescript`](../nativescript/R
 
 `desktop` (see [Desktop](#desktop-macos-windows-linux)):
 
-| Option                          | Default                           | What it is                                                                                                                                  |
-| ------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `project`                       | `"desktop"`                       | The folder of the Tauri project (it holds `src-tauri/`), beside `src/`.                                                                     |
-| `identifier`                    | `id`                              | The bundle identifier: reverse-DNS with letters, digits, `-` and `.` only (no `_`), not ending in `.app`.                                   |
-| `window.width`, `window.height` | `1280`, `720`                     | The window's size in pixels.                                                                                                                |
-| `window.fullscreen`             | `false`                           | Open the window full screen.                                                                                                                |
-| `window.resizable`              | `true`                            | Let the user resize the window.                                                                                                             |
-| `window.title`                  | `name`                            | The window's title.                                                                                                                         |
-| `bundle`                        | per OS, see below                 | The packages: `app`, `dmg` (macOS), `msi`, `nsis` (Windows), `appimage`, `deb`, `rpm` (Linux). Each OS makes its own and leaves the others. |
-| `devCommand`                    | `"vite --port 1420 --strictPort"` | The dev server `tvs run` starts in the config's folder. `false`: start it yourself.                                                         |
-| `devUrl`                        | `"http://localhost:1420"`         | The address of that dev server.                                                                                                             |
-| `tauri`                         | `{}`                              | More `tauri.conf.json` fields, merged over the generated ones (objects merge; arrays such as `app.windows` replace).                        |
+| Option                          | Default                           | What it is                                                                                                                                                                        |
+| ------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `project`                       | `"desktop"`                       | The folder of the Tauri project (it holds `src-tauri/`), beside `src/`.                                                                                                           |
+| `identifier`                    | `id`                              | The bundle identifier: reverse-DNS with letters, digits, `-` and `.` only (no `_`), not ending in `.app`.                                                                         |
+| `window.width`, `window.height` | `1280`, `720`                     | The window's size in pixels.                                                                                                                                                      |
+| `window.fullscreen`             | `false`                           | Open the window full screen.                                                                                                                                                      |
+| `window.resizable`              | `true`                            | Let the user resize the window.                                                                                                                                                   |
+| `window.title`                  | `name`                            | The window's title.                                                                                                                                                               |
+| `bundle`                        | per OS, see below                 | The packages: `app`, `dmg` (macOS), `msi`, `nsis` (Windows), `appimage`, `deb`, `rpm` (Linux). Each OS makes its own and leaves the others.                                       |
+| `devCommand`                    | `"vite --port 1420 --strictPort"` | The dev server `tvs run` starts in the config's folder. `false`: start it yourself.                                                                                               |
+| `devUrl`                        | `"http://localhost:1420"`         | The address of that dev server.                                                                                                                                                   |
+| `tauri`                         | `{}`                              | More `tauri.conf.json` fields, merged over the generated ones (objects merge; arrays such as `app.windows` replace).                                                              |
+| `singleInstance`                | `true`                            | One copy of the app at a time: opening it again shows and focuses the window already open (`tauri/single-instance`, over Tauri's single-instance plugin). `false` allows several. |
 
 `mobile` (see [Phones](#phones-android-ios)):
 
@@ -164,6 +166,22 @@ field is refused.
 into the desktop and phone apps: `"photos"`, `"share"`, `"pick"`. Each is a Rust crate (with its
 Kotlin and Swift code) that `tvs` adds to the Tauri project; an app that lists none has none of
 their code, native or JavaScript.
+
+`hotUpdate` (default off; `true` for the defaults): hot updates of the desktop and phone apps'
+web bundle with [`@js-stack/hot-update/tauri`](../hot-update/README.md#desktop-and-phone-apps)
+(add `@js-stack/hot-update` to the app's dependencies). `tvs` then builds its Tauri plugin into
+both projects (its line in `Cargo.toml` and `src/plugins.rs`, `hot-update:default` in
+`capabilities/tvs.json`, `plugins["hot-update"]` in `tauri.conf.json`) and passes the app's context
+through `plugins::context`, which serves the active bundle. `tvs release` writes the bundle's
+release (see [Hot updates](#hot-updates)).
+
+| Option         | Default              | What it is                                                                                                                                                                 |
+| -------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `out`          | `"<outDir>/updates"` | The release folder `tvs release` writes (`files/`, `versions/`, `<channel>.json`). Keep it between releases.                                                               |
+| `app`          | `id`                 | The app identifier the bundles are signed for (pass the same `app` to `createAppUpdate` when the native identifier, `desktop.identifier` or `mobile.identifier`, differs). |
+| `minShell`     | none                 | The lowest native app version (`version` at a store release) that runs the bundles built now. Raise it when the native side changes.                                       |
+| `readyTimeout` | `15000`              | Milliseconds a new bundle has to call `markReady()` before it is rolled back.                                                                                              |
+| `maxStarts`    | `2`                  | Launches of a new bundle without `markReady()` before the next launch rolls it back.                                                                                       |
 
 `tvs` checks the whole config before it runs anything and lists every problem at once.
 
@@ -350,6 +368,32 @@ XcodeGen. Each missing or broken tool comes with the command that installs it.
 
 `examples/renderer-bench/mobile/` is one: the bench's unchanged `src/` as a phone app, with the
 three plugins built in.
+
+### Hot updates
+
+With `hotUpdate` in the config, the desktop and phone apps take newer web bundles between store
+releases (the app calls `createAppUpdate(...).boot()` of `@js-stack/hot-update/tauri` before it
+starts). A release is a tag in CI:
+
+```bash
+# The signing key, once (keep the private key out of git: give its PEM to CI as a secret).
+pnpm exec hot-update keygen --out ~/keys
+# The public key the app's build carries, from the same secret.
+HOT_UPDATE_PRIVATE_KEY="$(cat ~/keys/default.private.pem)" pnpm exec hot-update public-key
+# On a tag v1.4.2: the web build, then the release folder and production.json signed for 1.4.2.
+HOT_UPDATE_PRIVATE_KEY=... pnpm exec tvs release --version v1.4.2 --channel production
+# A rollback: production.json signed again for a version published before.
+HOT_UPDATE_PRIVATE_KEY=... pnpm exec hot-update publish --out dist-tv/updates --channel production --version 1.4.1
+```
+
+`tvs release [--version <v>] [--channel <name>] [--rollout <0-100>] [--kill-switch] [--key-id <id>]
+[--skip-web]` runs the web build, then writes `hotUpdate.out`: every file of `web.dir` by its
+SHA-256 in `files/`, `versions/<version>.json` (`--version`, default the config's `version`; a
+tag's `v` is dropped), and with `--channel` the signed `<channel>.json` (the private key from
+`HOT_UPDATE_PRIVATE_KEY`, its id from `--key-id`, else `HOT_UPDATE_KEY_ID`, else `default`).
+Publish the folder as it is on a static host with CORS (keep its old files). The bundle must not
+need a newer native app than `hotUpdate.minShell`: the native side (Rust, plugins, permissions,
+`tauri.conf.json`) changes only with a store release.
 
 ### Another platform
 

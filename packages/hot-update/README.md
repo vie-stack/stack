@@ -9,6 +9,10 @@ a plugin of the [`@js-stack/micro`](../micro/README.md) host: each mini app (a M
 remote) can get new versions from a static CDN, while the shell that the store installed stays the
 same.
 
+The desktop and phone apps that `tvs` builds (Tauri 2: macOS, Windows, Linux, Android, iOS) get
+the **whole web bundle** updated instead, with `@js-stack/hot-update/tauri` and its Tauri plugin:
+see [Desktop and phone apps](#desktop-and-phone-apps).
+
 What it does:
 
 - **Offline first.** The store package ships a full **built-in copy** of each mini app. A new
@@ -38,11 +42,13 @@ change only with a store update. Plan the shell's CSP and the CDN origin up fron
 
 Each optional part is its own subpath, so an app pays only for what it imports:
 
-| Import                           | For                                             | Size (min+gzip)                                   |
-| -------------------------------- | ----------------------------------------------- | ------------------------------------------------- |
-| `@js-stack/hot-update`           | the shell (host)                                | about 6.4 KB on top of the `@js-stack/micro` host |
-| `@js-stack/hot-update/js-crypto` | engines or pages without `crypto.subtle`        | about 1.9 KB more                                 |
-| `@js-stack/hot-update/node`      | release scripts and the `hot-update` CLI (Node) | not shipped to the browser                        |
+| Import                               | For                                               | Size (min+gzip)                                   |
+| ------------------------------------ | ------------------------------------------------- | ------------------------------------------------- |
+| `@js-stack/hot-update`               | the shell (host)                                  | about 6.4 KB on top of the `@js-stack/micro` host |
+| `@js-stack/hot-update/js-crypto`     | engines or pages without `crypto.subtle`          | about 1.9 KB more                                 |
+| `@js-stack/hot-update/tauri`         | a desktop or phone app's whole web bundle         | about 4.3 KB, alone (no micro host)               |
+| `@js-stack/hot-update/app-indexeddb` | IndexedDB when the app data folder cannot be used | about 3.4 KB more                                 |
+| `@js-stack/hot-update/node`          | release scripts and the `hot-update` CLI (Node)   | not shipped to the browser                        |
 
 `pnpm size` in this repository measures the numbers above.
 
@@ -410,6 +416,10 @@ hot-update build   --dir <built mini app> --out <release folder> --version <v>
                    [--app <name>] [--key-id <id>] [--key-file <file>]
 hot-update publish --out <release folder> --channel <name> --version <v>
                    [--rollout <0-100>] [--kill-switch] [--key-id <id>] [--key-file <file>]
+hot-update build-app --dir <web build> --out <release folder> --version <v> --app <app id>
+                   [--entry <page>] [--min-shell <v>] [--channel <name>] [--rollout <0-100>]
+                   [--kill-switch] [--key-id <id>] [--key-file <file>]
+hot-update public-key [--key-id <id>] [--key-file <file>]
 hot-update verify  --out <release folder> --channel <name> --public-key <file>
 hot-update csp     --cdn <origin> [--html <built index.html>]
 ```
@@ -424,9 +434,161 @@ The release folder (upload it as it is; keep old `files/`, devices may still nee
 
 Serve it with **CORS** (`Access-Control-Allow-Origin`) for the shell's origin (`file://` and
 packaged apps send `Origin: null`; `*` is simplest, the files are public). The same functions
-are in `@js-stack/hot-update/node` for your own scripts: `buildRelease`, `publishChannel`,
+are in `@js-stack/hot-update/node` for your own scripts: `buildRelease`, `buildAppRelease` (a
+desktop or phone app's whole bundle), `publicKeyOf` (the public key of the signing key, so a build
+takes it from the same secret), `publishChannel`,
 `signPayload`, `generateKeys`, `writeKeys`, `loadPrivateKey`, `findLinks`,
 `contentSecurityPolicy`, `main`.
+
+## Desktop and phone apps
+
+On the docs site: https://vie-stack.github.io/hot-update/apps
+
+`@js-stack/hot-update/tauri` updates the whole web build of an app that `tvs` builds for macOS,
+Windows, Linux, Android and iOS (Tauri 2), between store releases. It uses the same keys,
+signatures, channels, rollout and kill switch as the mini apps, with its own manifest format
+(`js-stack-hot-update/app/1`: `AppChannelRelease`, every file of the build with its SHA-256).
+
+How a release goes out:
+
+1. Push a git tag (`v1.4.2`). CI builds the web app at that commit and runs
+   `tvs release --version v1.4.2 --channel production` (or `hot-update build-app`): the files go to
+   `files/<sha256>.<ext>`, the bundle to `versions/1.4.2.json`, and `production.json`, the one
+   JSON per channel the apps read, is signed with the private key from the CI secret and names
+   1.4.2. Publish the folder on a static host next to the web build, keeping its old files.
+2. **Rollback:** sign the channel again for an older published version:
+   `hot-update publish --out <folder> --channel production --version 1.4.1`. Its `seq` is higher,
+   so the apps take it and go back to 1.4.1 at their next launch.
+
+What the app does, in its entry, before it starts:
+
+```ts
+import { createAppUpdate } from "@js-stack/hot-update/tauri";
+
+const updates = createAppUpdate({
+  url: "https://cdn.example.com/updates/",
+  channel: "production",
+  publicKeys: { default: { kty: "EC", crv: "P-256", x: "...", y: "..." } },
+  bootTimeout: 5000,
+});
+await updates.boot(); // may reload the page on a new bundle: then it never resolves
+startTheApp();
+onFirstFrame(() => updates.markReady());
+```
+
+- **At launch, the check comes first.** `boot()` reads the signed channel manifest and, when it
+  names another version than the one running, downloads its files, checks each one's size and
+  SHA-256, writes them to the app's data folder and switches to it: the page reloads on the new
+  bundle before the app has drawn anything, so this launch already runs it. The route is kept (the
+  same address); in-memory state is not (nothing has started yet). All of it within `bootTimeout`
+  (default 5 s): a check or download that takes longer goes on in the background, and its bundle
+  runs from the next launch (or at `applyNow()`). The manifest itself has `checkTimeout` (default
+  1.5 s) of that time: on a slow or missing network the app starts with the bundle it has at once,
+  so a launch with nothing new waits only for the manifest, and never longer than `checkTimeout`.
+- **Next launches** start on the stored bundle with no download; the check still runs first and
+  finds the version already there. **Offline**, the check fails at once and the app starts on the
+  newest stored bundle, else the one built into the app.
+- **Which version:** the one the channel names, newer or older than the running one (a rollback),
+  but never older than the bundle built into the app (a store update is never undone), never one
+  that needs a newer native app (`minShell`: the status is `needs-store-update`), never one that
+  failed to start on this device (`rejected`), and only within the rollout percent. The kill switch
+  goes back to the built-in bundle. A manifest with a lower `seq` than one seen before is refused
+  (`STALE`).
+- **Rollback when a bundle does not start:** a new bundle is on trial until the page calls
+  `markReady()`. The native side (it works even when the page's scripts do not) marks it bad and
+  serves the previous bundle again, reloading the window, when `markReady()` does not come within
+  `readyTimeout` (default 15 s), or at the next launch after `maxStarts` (default 2) launches
+  without it (the app was closed or crashed first). `launch().rolledBack` says which and why.
+- **A new native version** (a store update) drops every downloaded bundle: the one built into the
+  new app runs, and the next check takes a newer bundle only if the channel has one.
+
+The native piece is the `tauri-plugin-hot-update` crate in this package's `tauri/` folder. It
+serves the files of the active bundle at the app's own origin (`tauri://localhost`,
+`http://tauri.localhost`), in place of the ones built into the app, so the app's routes, storage,
+IPC and workers work as before. It is added by `tvs` when tvs.config.ts has `hotUpdate` (see the
+`@vie-stack/cli` README): the plugin, its settings in `tauri.conf.json`
+(`plugins["hot-update"]`: `readyTimeout`, `maxStarts`), its capability (`hot-update:default`),
+and the app's context passed through `plugins::context`. On Tauri the copy is a folder of the app's
+data (`<app data>/hot-update/bundles/<version>`, the choice in `boot.json`), not IndexedDB: the
+native side must serve it before any script runs.
+
+| Option         | Default               | What                                                                                                   |
+| -------------- | --------------------- | ------------------------------------------------------------------------------------------------------ |
+| `url`          | (required)            | The release folder: `<url><channel>.json`, `<url>files/...`.                                           |
+| `channel`      | `"production"`        | The channel to follow.                                                                                 |
+| `publicKeys`   | (required)            | The public keys by key id.                                                                             |
+| `bootTimeout`  | `5000`                | How long `boot()` waits for a new bundle before the app starts.                                        |
+| `checkTimeout` | `1500`                | How long of that the manifest has; a later one lets the app start at once (the check goes on).         |
+| `apply`        | `"next-launch"`       | What a later `check()` does with a new bundle: keep it, or `"now"` (reload).                           |
+| `app`          | the native identifier | The app id the bundles are signed for; pass `tvs`'s `hotUpdate.app` (else its `id`) when they differ.  |
+| `deviceId`     | random, kept          | The id for staged rollouts.                                                                            |
+| `crypto`       | `crypto.subtle`       | The crypto to verify with.                                                                             |
+| `read`         | `fetch`, `no-cache`   | Reads a URL's bytes.                                                                                   |
+| `native`       | Tauri's IPC           | The store: the native side, or `appIndexedDb()` (below) for IndexedDB when it fails; tests pass fakes. |
+| `onStatus`     | none                  | Called with every status change.                                                                       |
+
+Statuses: `idle`, `checking`, `downloading`, `up-to-date`, `ready` (stored, runs from the next
+launch), `applying` (the page reloads on it), `needs-store-update`, `not-in-rollout`, `rejected`,
+`killed`, `error` (codes as above: `BAD_MANIFEST`, `BAD_SIGNATURE`, `STALE`, `BAD_FILE`,
+`DOWNLOAD_FAILED`, `NO_CRYPTO`, `STORE_FAILED`).
+
+Host the release folder with CORS for the app's origin (`*` is simplest).
+An app with a Content-Security-Policy needs the host in `connect-src`. Nothing of a bundle is
+fetched by the webview from the host: every file is read by the page, checked, and served by the
+native side.
+
+### IndexedDB when the app data folder cannot be used
+
+`@js-stack/hot-update/app-indexeddb` is a second store, opt in: the app data folder comes first,
+IndexedDB keeps a bundle when that folder cannot (the native plugin is missing or fails, the disk
+is full, a write fails), and it is the whole store of a target without the native piece.
+
+```ts
+import { createAppUpdate } from "@js-stack/hot-update/tauri";
+import { appIndexedDb } from "@js-stack/hot-update/app-indexeddb";
+
+const updates = createAppUpdate({
+  url: "https://cdn.example.com/updates/",
+  publicKeys: { default: { kty: "EC", crv: "P-256", x: "...", y: "..." } },
+  native: appIndexedDb({ app: "com.example.app", version: "1.4.0" }), // version: the built-in bundle's
+});
+```
+
+- **When it switches:** when the native side's state cannot be read (IndexedDB is then the only
+  store for that launch), or when a bundle's files or commit fail there (the bytes, already
+  verified, are written to IndexedDB instead). It stays in use while it holds the bundle that runs
+  or the next one; the native side is tried again once it holds neither.
+- **How a stored bundle runs:** the native side cannot serve it, so the built-in bundle's page
+  opens first and `boot()` puts the stored one in its place: every file of the bundle becomes a
+  `blob:` URL, rewritten at the links the CLI recorded (as a mini app's chunks are), and its entry
+  page replaces the document, its `src` and `href` attributes pointing at those URLs. Its own
+  `boot()` then resolves in the same page. Only a bundle built with every link recorded runs from
+  IndexedDB: `hot-update build-app` and `tvs release` record them for `.js`, `.mjs` and `.css`
+  files and set `blob: true` in the signed bundle; a computed `import()` or an absolute URL is a
+  warning there, and such a bundle is only ever kept in the app data folder. So is a style sheet a
+  script names by its path (Vite's preload helper adds a lazy chunk's CSS that way: set
+  `build.cssCodeSplit: false`). Other files the code names by a path in a string (a `fetch`, an
+  image's `src` set at run time, a module preload hint) load from the app as installed: keep such
+  files' names stable, or import them so the bundler gives them a link.
+- **The same rules:** the signature and every SHA-256 are checked before anything is kept; the
+  launch choice, the trial, `markReady()`, `readyTimeout`, `maxStarts`, `minShell`, never below
+  the built-in version, failed bundles marked bad, and a new native version dropping every stored
+  bundle all work as on the native side (the page's own timer does what the native watchdog does).
+- **CSP:** an app with a Content-Security-Policy needs `blob:` in `script-src`, and in `style-src`
+  and `img-src` (or `default-src`) for the bundle's CSS and pictures; nothing more.
+- **Size:** about 3.4 KB gzipped on top of `./tauri`, with the loader; an app that does not import
+  it pays 0 bytes (the two optional hooks of `NativeBridge` it uses cost under 30 bytes).
+
+| Option         | Default                     | What                                                                    |
+| -------------- | --------------------------- | ----------------------------------------------------------------------- |
+| `app`          | (required)                  | The app id the bundles are signed for.                                  |
+| `version`      | (required)                  | The built-in bundle's version (the native one is used when it answers). |
+| `native`       | `tauriBridge()`             | The native side tried first; `null` for IndexedDB only.                 |
+| `readyTimeout` | `15000`                     | Milliseconds a new bundle has to call `markReady()`.                    |
+| `maxStarts`    | `2`                         | Launches without `markReady()` before a rollback.                       |
+| `name`         | `"js-stack-hot-update-app"` | The database name.                                                      |
+| `indexedDB`    | the page's                  | The IndexedDB factory (tests pass `fake-indexeddb`).                    |
+| `reload`       | `location.reload()`         | Reloads the page after a rollback.                                      |
 
 ## Storage
 
@@ -525,8 +687,13 @@ a release on a slow TV.
 
 On the docs site: https://vie-stack.github.io/hot-update/limits
 
-- **Mini apps only.** The shell (host page, federation runtime, shared singletons) is updated by
-  the store; so are the app's config, CSP and permissions.
+- **Mini apps only on TVs.** The shell (host page, federation runtime, shared singletons) is
+  updated by the store; so are the app's config, CSP and permissions. On the desktop and phone
+  apps the whole web bundle is updated, never the native app (Rust, plugins, `tauri.conf.json`,
+  permissions): raise `minShell` when a bundle needs a newer native app.
+- **Desktop and phone apps:** a bundle runs from the app's data folder, checked when it is
+  downloaded, not at each launch. The check at launch waits for the network up to `bootTimeout`.
+  `tvs run` (the dev server) shows the dev server, not the stored bundle.
 - **ES module releases only**, built with `base: "./"`, no module preload and one CSS file; no
   static import cycle between chunks (the CLI checks).
 - **Memory**: each launch keeps the release's files as `blob:` URLs for the page's life, and

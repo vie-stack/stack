@@ -1,5 +1,5 @@
 import { HotUpdateError } from "./errors";
-import type { Link, Release, ReleaseFile } from "./types";
+import type { Link, ReleaseFile } from "./signed-types";
 
 /** The global the rewritten modules read their file URLs from: `self.__tvHotUpdate[key]`. */
 export const REGISTRY = "__tvHotUpdate";
@@ -88,6 +88,14 @@ export function browserEnv(): ModuleEnv {
   };
 }
 
+/** What {@link createModules} reads of a release: a mini app's, or an app bundle's (`remoteEntry`: its entry). */
+export interface LoadableRelease {
+  app: string;
+  version: string;
+  files: ReleaseFile[];
+  remoteEntry: string;
+}
+
 /** The modules of one release, made from verified bytes. */
 export interface ReleaseModules {
   /** The `blob:` URL of each file, by path. */
@@ -105,7 +113,7 @@ let loads = 0;
  * `.invalid`, so that a URL the CLI could not rewrite fails instead of loading an unverified copy).
  */
 export function createModules(
-  release: Release,
+  release: LoadableRelease,
   bytes: (path: string) => Uint8Array,
   base: string,
   env: ModuleEnv,

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { NativePluginName, TvsConfig } from "../config";
+import type { HotUpdateConfig, NativePluginName, TvsConfig } from "../config";
 import { TvsError } from "./errors";
 import { placeholderPng } from "./files";
 import type { PlatformContext } from "./platform";
@@ -88,7 +88,7 @@ mod plugins;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     plugins::add(tauri::Builder::default())
-        .run(tauri::generate_context!())
+        .run(plugins::context(tauri::generate_context!()))
         .expect("the app could not start");
 }
 `,
@@ -115,10 +115,12 @@ export interface TauriPluginCrate {
   pkg: string;
   /** Its folder in that package. */
   dir: string;
-  /** The permission set the app's capability grants. */
-  permission: string;
+  /** The permission set the app's capability grants; none for a plugin without commands. */
+  permission?: string;
   /** Only on phones (`#[cfg(mobile)]`). */
   mobileOnly?: boolean;
+  /** It also wraps the app's context (`<crate>::context`): the hot-update plugin serves the app's assets. */
+  wrapsContext?: boolean;
 }
 
 /** The plugins of `@vie-stack/native`, by name. */
@@ -139,6 +141,16 @@ export const NATIVE_PLUGINS: Record<NativePluginName, TauriPluginCrate> = {
 };
 
 /**
+ * One copy of a desktop app at a time (`desktop.singleInstance`, on by default): a second launch
+ * focuses the window already open, over Tauri's single-instance plugin. Registered first.
+ */
+export const DESKTOP_SINGLE_INSTANCE: TauriPluginCrate = {
+  crate: "tauri-plugin-tvs-single-instance",
+  pkg: "@vie-stack/cli",
+  dir: "tauri/single-instance",
+};
+
+/**
  * The mobile shell of `@vie-stack/cli`, in every phone app: safe areas, the status bar in the app's
  * theme color, the orientation, and Android's Back button sent to the page as a key.
  */
@@ -149,6 +161,32 @@ export const MOBILE_SHELL: TauriPluginCrate = {
   permission: "tvs-mobile:default",
   mobileOnly: true,
 };
+
+/**
+ * The native piece of `@js-stack/hot-update/tauri`, in the app when tvs.config.ts has `hotUpdate`:
+ * it serves the verified bundle from the app's data folder and rolls back one that does not start.
+ */
+export const HOT_UPDATE_PLUGIN: TauriPluginCrate = {
+  crate: "tauri-plugin-hot-update",
+  pkg: "@js-stack/hot-update",
+  dir: "tauri",
+  permission: "hot-update:default",
+  wrapsContext: true,
+};
+
+/** The `hotUpdate` settings of the config, or `undefined` when hot updates are off. */
+export function hotUpdateConfig(config: TvsConfig): HotUpdateConfig | undefined {
+  const h = config.hotUpdate;
+  if (!h) return undefined;
+  return h === true ? {} : h;
+}
+
+/** The hot-update plugin's settings in `tauri.conf.json` (`plugins["hot-update"]`), or `undefined` without it. */
+export function hotUpdatePluginConfig(config: TvsConfig): Record<string, unknown> | undefined {
+  const h = hotUpdateConfig(config);
+  if (!h) return undefined;
+  return { readyTimeout: h.readyTimeout ?? 15000, maxStarts: h.maxStarts ?? 2 };
+}
 
 /** The folder of `@vie-stack/cli` itself (it holds `tauri/mobile`). */
 export function cliPackageDir(): string {
@@ -189,24 +227,57 @@ function crateDir(root: string, plugin: TauriPluginCrate): string {
   return join(pkg, plugin.dir);
 }
 
-/** The plugin crates of an app's Tauri project: the shell on phones, then those of `plugins`. */
+/**
+ * The plugin crates of an app's Tauri project: the shell on phones, the single-instance lock on
+ * desktops (unless `desktop.singleInstance` is `false`), those of `plugins`, and the hot-update
+ * plugin with `hotUpdate`.
+ */
 export function projectPlugins(config: TvsConfig, mobile: boolean): TauriPluginCrate[] {
   const list = (config.plugins ?? []).map((name) => NATIVE_PLUGINS[name]);
-  return mobile ? [MOBILE_SHELL, ...list] : list;
+  if (hotUpdateConfig(config)) list.push(HOT_UPDATE_PLUGIN);
+  if (mobile) return [MOBILE_SHELL, ...list];
+  return config.desktop?.singleInstance === false ? list : [DESKTOP_SINGLE_INSTANCE, ...list];
 }
 
-/** The text of `src/plugins.rs`: adds each plugin to the Tauri builder. */
+/**
+ * The text of `src/plugins.rs`: `add` adds each plugin to the Tauri builder, and `context` gives
+ * the app's context to the plugins that serve its assets (hot-update), or returns it as it is.
+ */
 export function pluginsRs(plugins: TauriPluginCrate[]): string {
   const lines = plugins.map((p) => {
     const call = `.plugin(${p.crate.replace(/-/g, "_")}::init())`;
     return p.mobileOnly ? `    #[cfg(mobile)]\n    let builder = builder${call};` : `    let builder = builder${call};`;
   });
-  return `// Written by tvs from tvs.config.ts (plugins) on every build and run: do not edit.
+  const wraps = plugins
+    .filter((p) => p.wrapsContext)
+    .map((p) => `    let context = ${p.crate.replace(/-/g, "_")}::context(context);`);
+  return `// Written by tvs from tvs.config.ts (plugins, hotUpdate) on every build and run: do not edit.
 #[allow(clippy::let_and_return)]
 pub fn add<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
 ${lines.join("\n")}${lines.length ? "\n" : ""}    builder
 }
+
+#[allow(dead_code, clippy::let_and_return)]
+pub fn context<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Context<R> {
+${wraps.join("\n")}${wraps.length ? "\n" : ""}    context
+}
 `;
+}
+
+/** The call in the template's `lib.rs` that runs the app, before and after it passes through `plugins::context`. */
+const RUN_PLAIN = ".run(tauri::generate_context!())";
+const RUN_WRAPPED = ".run(plugins::context(tauri::generate_context!()))";
+
+/**
+ * `lib.rs` with the app's context passed through `plugins::context` (a project of an older
+ * template runs `tauri::generate_context!()` directly), or `undefined` when it cannot be changed
+ * safely (the app wrote its own).
+ */
+export function libRsWithContext(text: string): string | undefined {
+  if (text.includes("plugins::context(")) return text;
+  const at = text.indexOf(RUN_PLAIN);
+  if (at < 0 || text.indexOf(RUN_PLAIN, at + 1) >= 0) return undefined;
+  return text.slice(0, at) + RUN_WRAPPED + text.slice(at + RUN_PLAIN.length);
 }
 
 /** `Cargo.toml` with the plugin lines between {@link CARGO_PLUGINS_BEGIN} and {@link CARGO_PLUGINS_END}. */
@@ -235,12 +306,12 @@ export function cargoWithPlugins(cargo: string, srcTauri: string, deps: { crate:
 
 /** The capability `tvs` writes for the plugins (`capabilities/tvs.json`), or `undefined` with none. */
 export function pluginCapability(plugins: TauriPluginCrate[]): Record<string, unknown> | undefined {
-  if (!plugins.length) return undefined;
+  if (!plugins.some((p) => p.permission)) return undefined;
   return {
     identifier: "tvs-plugins",
     description: "Written by tvs from tvs.config.ts (plugins) on every build and run: do not edit.",
     windows: ["*"],
-    permissions: plugins.map((p) => p.permission),
+    permissions: plugins.filter((p) => p.permission).map((p) => p.permission),
   };
 }
 
@@ -257,12 +328,26 @@ function writeIfChanged(file: string, text: string): void {
  */
 export function writeTauriPlugins(root: string, srcTauri: string, plugins: TauriPluginCrate[]): void {
   if (!existsSync(join(srcTauri, "src", "lib.rs"))) {
-    if (!plugins.length) return;
+    // The single-instance lock is on by default: a project of the first template goes on without it.
+    if (!plugins.some((p) => p !== DESKTOP_SINGLE_INSTANCE)) return;
     throw new TvsError(
       "BAD_CONFIG",
       `The Tauri project in ${dirname(srcTauri)} has no src/lib.rs, so it cannot take plugins: write the current ` +
         "template with tvs init desktop --force (or tvs init mobile --force), which keeps tauri.conf.json in step.",
     );
+  }
+  if (plugins.some((p) => p.wrapsContext)) {
+    const libFile = join(srcTauri, "src", "lib.rs");
+    const lib = readFileSync(libFile, "utf8");
+    const wrapped = libRsWithContext(lib);
+    if (wrapped === undefined) {
+      throw new TvsError(
+        "BAD_CONFIG",
+        `hotUpdate needs the app's context to pass through plugins::context: in ${libFile}, run the app with ` +
+          `${RUN_WRAPPED} (tvs writes it in a project of the template).`,
+      );
+    }
+    writeIfChanged(libFile, wrapped);
   }
   const cargoFile = join(srcTauri, "Cargo.toml");
   const deps = plugins.map((p) => ({ crate: p.crate, dir: crateDir(root, p) }));

@@ -8,6 +8,7 @@
     "tvs-mobile:default",
     "tvs-photos:default",
     "tvs-share:default",
-    "tvs-pick:default"
+    "tvs-pick:default",
+    "hot-update:default"
   ]
 }

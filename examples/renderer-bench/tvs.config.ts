@@ -29,6 +29,10 @@ export default defineConfig({
   // The plugins of @vie-stack/native, built into the desktop and phone apps (the page imports none of
   // them, so the web build has none of their code): CI's phone builds compile them.
   plugins: ["photos", "share", "pick"],
+  // Hot updates of the whole web bundle (@js-stack/hot-update/tauri): the page does not call it, so
+  // the app runs its built-in bundle; CI's phone builds compile the crate. `tvs release` writes a
+  // signed release into dist-tv/updates/.
+  hotUpdate: { out: "dist-tv/updates" },
   android: { minSdk: 24 },
   ios: { minimumSystemVersion: "15.0" },
 });

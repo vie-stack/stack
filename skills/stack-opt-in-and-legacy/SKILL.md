@@ -52,7 +52,7 @@ Adding an opt-in subpath:
 
 1. Add `scripts/size/<sub>.ts`: the plain app plus the subpath.
 2. Add its dist module to `OPT_IN` (micro's `solid`, `vite` and `polyfills`, hot-update's
-   `js-crypto`, `node` and `node/*`, api's `auth` and `solid`, renderer's `animation`, `glide`, `virtual`,
+   `js-crypto`, `tauri`, `app-indexeddb`, `node` and `node/*`, api's `auth` and `solid`, renderer's `animation`, `glide`, `virtual`,
    `stats`, `image-url`, `dynamic-texture`, `backdrop`, `resize`, `subpixel`, `solid`, `solid/jsx-runtime` and `solid/nav`, focus's `repeat` and `memory` today).
 3. `pnpm build && node scripts/size-check.mjs --write` (its budget), then `pnpm size`.
 

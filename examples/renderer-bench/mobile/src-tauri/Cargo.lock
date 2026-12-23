@@ -2249,6 +2249,7 @@ dependencies = [
  "serde_json",
  "tauri",
  "tauri-build",
+ "tauri-plugin-hot-update",
  "tauri-plugin-tvs-mobile",
  "tauri-plugin-tvs-photos",
  "tauri-plugin-tvs-pick",
@@ -2922,6 +2923,16 @@ dependencies = [
  "serde_json",
  "tauri-utils",
  "walkdir",
+]
+
+[[package]]
+name = "tauri-plugin-hot-update"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]

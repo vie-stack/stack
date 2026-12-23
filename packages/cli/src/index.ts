@@ -8,6 +8,7 @@ export type {
   DesktopConfig,
   DesktopPlatformName,
   DesktopWindowConfig,
+  HotUpdateConfig,
   IosConfig,
   MobileConfig,
   MobileOrientation,

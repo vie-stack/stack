@@ -17,7 +17,11 @@ export {
   CARGO_PLUGINS_END,
   cargoWithPlugins,
   findPackageDir,
+  HOT_UPDATE_PLUGIN,
+  hotUpdateConfig,
+  hotUpdatePluginConfig,
   libName,
+  libRsWithContext,
   MOBILE_SHELL,
   NATIVE_PLUGINS,
   pluginCapability,
@@ -92,6 +96,8 @@ export {
   writeTauriConfig,
   XCODE_CLT_TOOL,
 } from "./node/desktop";
+export { hotUpdateOutDir, releaseHotUpdate } from "./node/release";
+export type { HotUpdateReleaseOptions, HotUpdateReleaseResult } from "./node/release";
 export { TvsError, isTvsError } from "./node/errors";
 export type { TvsErrorCode } from "./node/errors";
 export { listFiles, placeholderPng, stageApp } from "./node/files";

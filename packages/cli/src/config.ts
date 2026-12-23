@@ -147,6 +147,12 @@ export interface DesktopConfig {
    * replace), such as `{ bundle: { category: "Video" } }`.
    */
   tauri?: Record<string, unknown>;
+  /**
+   * One copy of the app at a time: opening it again (from the Start menu, the Dock, a shortcut)
+   * shows and focuses the window already open instead of starting a second process, which would
+   * share the webview's profile and the app's data. Default `true`; `false` allows several.
+   */
+  singleInstance?: boolean;
 }
 
 /** Which way the phone app's screen may turn. */
@@ -236,6 +242,40 @@ export interface IosConfig {
   photoLibraryUsage?: string;
 }
 
+/**
+ * Hot updates of the desktop and phone apps' web bundle, without a store release
+ * (`@js-stack/hot-update/tauri`, which the app adds to its dependencies). With it, `tvs` builds the
+ * native piece into the app (the `hot-update` Tauri plugin, which serves a verified bundle from the
+ * app's data folder at the app's own origin) and `tvs release` writes the signed release folder to
+ * host on a static site. The page calls `createAppUpdate(...).boot()` before it starts the app.
+ */
+export interface HotUpdateConfig {
+  /**
+   * The folder `tvs release` writes the release into (`files/`, `versions/`, `<channel>.json`),
+   * relative to the config's folder. Keep it between releases (old files stay). Default
+   * `"<outDir>/updates"`.
+   */
+  out?: string;
+  /**
+   * The app identifier the bundles are signed for. Default: `id`. Pass the same to
+   * `createAppUpdate({ app })` when `desktop.identifier` or `mobile.identifier` differ from it.
+   */
+  app?: string;
+  /**
+   * The lowest native app version (this config's `version` at a store release) that can run the
+   * bundles `tvs release` builds now. Raise it when the native side changes (a plugin added, a
+   * Tauri update): an older app then keeps its bundle until the store update. Default: none.
+   */
+  minShell?: string;
+  /**
+   * Milliseconds a new bundle has, after it loads, to call `markReady()`. If it does not, the
+   * native side marks it bad and serves the previous one (the page reloads). Default `15000`.
+   */
+  readyTimeout?: number;
+  /** Launches of a new bundle without `markReady()` (closed or crashed first) before it is rolled back. Default `2`. */
+  maxStarts?: number;
+}
+
 /** The app as `tvs` sees it: the contents of `tvs.config.ts`. */
 export interface TvsConfig {
   /** The app id in reverse-DNS form, such as `"com.example.news"`. */
@@ -276,6 +316,11 @@ export interface TvsConfig {
    * the app's dependencies). Default: none.
    */
   plugins?: NativePluginName[];
+  /**
+   * Hot updates of the desktop and phone apps' web bundle (`@js-stack/hot-update/tauri`): `true`
+   * for the defaults. Default: off (nothing of it is built into the app).
+   */
+  hotUpdate?: boolean | HotUpdateConfig;
 }
 
 /** Types a `tvs.config.ts` and returns it as it is: `export default defineConfig({ ... })`. */
