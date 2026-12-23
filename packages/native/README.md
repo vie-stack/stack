@@ -13,22 +13,26 @@ Native features for the desktop and phone apps that [`tvs`](../cli/README.md) bu
   picker on phones (no permission needed), an open dialog on desktops.
 - **Open a web address** (`@vie-stack/native/open`): an http or https address in the system's
   browser, outside the app (a webview's `window.open` opens nothing there, or a second webview).
+- **Local notifications** (`@vie-stack/native/notifications`): scheduled by the system on phones
+  (they come with the app closed), shown at once on desktops, with the permission, the list and
+  cancelling, and the notification the user opened.
 
 Each feature is **opt in twice**: a subpath the page imports, and a Rust plugin (with its Kotlin
 and Swift code) that `tvs` builds into the app only when `tvs.config.ts` lists it in `plugins`. An
 app that uses none has no code of it, in the page or in the app. The root entry holds only
 `isNativeApp` and the errors.
 
-| Import                     | Size (min+gzip, with the root) |
-| -------------------------- | ------------------------------ |
-| `@vie-stack/native`        | about 0.3 KB                   |
-| `@vie-stack/native/photos` | about 1.4 KB                   |
-| `@vie-stack/native/share`  | about 1.3 KB                   |
-| `@vie-stack/native/pick`   | about 0.9 KB                   |
-| `@vie-stack/native/open`   | about 0.8 KB                   |
+| Import                            | Size (min+gzip, with the root) |
+| --------------------------------- | ------------------------------ |
+| `@vie-stack/native`               | about 0.3 KB                   |
+| `@vie-stack/native/photos`        | about 1.4 KB                   |
+| `@vie-stack/native/share`         | about 1.3 KB                   |
+| `@vie-stack/native/pick`          | about 0.9 KB                   |
+| `@vie-stack/native/open`          | about 0.8 KB                   |
+| `@vie-stack/native/notifications` | about 1.2 KB                   |
 
 `pnpm size` in this repository measures these numbers (`plain-native`, `native-photos`,
-`native-share`, `native-pick`, `native-open`).
+`native-share`, `native-pick`, `native-open`, `native-notifications`).
 
 ## Install
 
@@ -131,6 +135,57 @@ Each pick resolves with `{ path, name, type, size }` for each file, a copy in th
 (`tvs-pick/`), or `[]` when the user cancels. `readPicked` reads only those copies. A picked file's
 `{ path }` goes to `saveToPhotos` and `share` as it is.
 
+### `@vie-stack/native/notifications`
+
+| Function                          | What it does                                                                                                                                                  |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `notificationPermission()`        | `"granted"`, `"denied"` or `"prompt"` (not asked yet), without asking.                                                                                        |
+| `requestNotificationPermission()` | Asks the user when they were not asked yet (Android 13 and later, iOS, macOS) and gives the answer. Once refused, only the system's settings turn it back on. |
+| `canScheduleNotifications()`      | `true` on phones, where the system shows a scheduled notification with the app closed; `false` on desktops.                                                   |
+| `showNotification(n)`             | Shows `{ id, title, body?, data? }` now.                                                                                                                      |
+| `scheduleNotification(n)`         | Has the system show it at `at` (a `Date` or ms since 1970), the app closed too. Phones only: `UNSUPPORTED` on a desktop.                                      |
+| `cancelNotifications(ids)`        | Cancels the scheduled ones and removes the shown ones of these ids.                                                                                           |
+| `scheduledNotifications()`        | The scheduled ones still to come, with their `at` (none on a desktop).                                                                                        |
+| `onNotificationOpened(listener)`  | Calls `listener({ id, data })` for the notification the user opens: the one that launched the app, and each one opened while it runs. Returns the stop.       |
+| `takeOpenedNotification()`        | The one opened since the last call, once, or `null` (what `onNotificationOpened` reads).                                                                      |
+
+`id` is a 32-bit integer of the app's choosing (the same id replaces a notification); `data` is the
+app's own text (a route, an id), given back when it is opened. Showing or scheduling rejects with
+`DENIED` without the permission: ask with `requestNotificationPermission()` first, from a tap or a
+key. A tap on a phone's notification opens the app; a click on a desktop's brings its window to the
+front; either way the page gets `{ id, data }`.
+
+A phone keeps the scheduled notifications: Android in the plugin's store, set again after a restart
+or an update (one missed while the phone was off shows when it starts, within a day), iOS in its
+own list. Android shows one at the exact time where the user allows exact alarms (Android 13 and
+older, or Settings > Alarms and reminders), else within 10 minutes after it. Its small icon is a
+bell, white on clear: an app gives its own as a drawable named `tvs_notification_icon`. Its channel
+is named after the app.
+
+Desktops schedule nothing (no desktop system shows an app's notification later without a process
+of its own): the app keeps its times and shows each with `showNotification` when it comes while the
+app runs, or at its next start. macOS needs the app as `tvs build desktop` makes it (a `.app`); a
+bare binary of `tvs run desktop` gets `"denied"`. Windows posts as the installed app (its start menu
+shortcut's AppUserModelID); a development build posts as PowerShell.
+
+```ts
+import {
+  onNotificationOpened,
+  requestNotificationPermission,
+  scheduleNotification,
+} from "@vie-stack/native/notifications";
+
+onNotificationOpened(({ data }) => data && router.push(data));
+if ((await requestNotificationPermission()) === "granted")
+  await scheduleNotification({
+    id: 603,
+    title: "Out today",
+    body: "In cinemas now",
+    data: "/movie/603",
+    at: new Date(2027, 0, 9, 9),
+  });
+```
+
 ## Errors
 
 `NativeError` with a `code` (`isNativeError(error, code?)`):
@@ -139,20 +194,21 @@ Each pick resolves with `{ path, name, type, size }` for each file, a copy in th
 | -------------- | ------------------------------------------------------------------------------------------- |
 | `NOT_NATIVE`   | The page does not run in an app `tvs` built.                                                |
 | `NOT_INCLUDED` | The app was built without the plugin: add it to `plugins` in tvs.config.ts and build again. |
-| `UNSUPPORTED`  | This platform has no such feature (the share sheet on a desktop).                           |
-| `DENIED`       | The user or the system refused a permission (the photo library).                            |
+| `UNSUPPORTED`  | This platform has no such feature (the share sheet, a scheduled notification on a desktop). |
+| `DENIED`       | The user or the system refused a permission (the photo library, notifications).             |
 | `BAD_INPUT`    | A wrong argument: no data, a file that is not the app's.                                    |
 | `FAILED`       | The system call failed; the message says what it reported.                                  |
 | `CANCELLED`    | Reserved: pickers resolve with `[]` when the user cancels.                                  |
 
 ## Platforms
 
-| Feature  | Android                               | iOS                       | macOS, Windows, Linux                |
-| -------- | ------------------------------------- | ------------------------- | ------------------------------------ |
-| `photos` | media store (Pictures, Movies)        | Photos library (add only) | the user's Pictures or Movies folder |
-| `share`  | the chooser (files by a FileProvider) | the activity sheet        | no (`UNSUPPORTED`)                   |
-| `pick`   | document picker, photo picker         | Files, Photos pickers     | the open dialog (Linux: the portal)  |
-| `open`   | `ACTION_VIEW` (the browser)           | `UIApplication.open`      | the default browser                  |
+| Feature         | Android                               | iOS                                   | macOS, Windows, Linux                                                     |
+| --------------- | ------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------- |
+| `photos`        | media store (Pictures, Movies)        | Photos library (add only)             | the user's Pictures or Movies folder                                      |
+| `share`         | the chooser (files by a FileProvider) | the activity sheet                    | no (`UNSUPPORTED`)                                                        |
+| `pick`          | document picker, photo picker         | Files, Photos pickers                 | the open dialog (Linux: the portal)                                       |
+| `open`          | `ACTION_VIEW` (the browser)           | `UIApplication.open`                  | the default browser                                                       |
+| `notifications` | alarm manager, notification channel   | UserNotifications (scheduled by date) | shown at once: UserNotifications, toasts, the notification server (D-Bus) |
 
 ## Tested on
 

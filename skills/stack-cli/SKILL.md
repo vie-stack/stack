@@ -130,6 +130,14 @@ aarch64-sim --no-sign --debug`; a device build needs the team and exports an `.i
   `include!("../../common.rs")` for files and errors, Kotlin in `android/` (package
   `dev.viestack.plugins.<name>`), Swift in `ios/`, an entry in `NATIVE_PLUGINS` and
   `NativePluginName`, a subpath in `packages/native/src/<name>.ts`, a size app, the README tables.
+  The `known` list of `plugins` in `load-config.ts` too. A plugin with desktop code of its own per OS
+  keeps it in one module behind `#[cfg(desktop)]` (`notifications`: `src/desktop.rs`, a `platform` module
+  per OS), and checks it with `cargo check` and `cargo check --target x86_64-pc-windows-msvc` from its
+  crate folder. A plugin that tells the page of something the user did outside it (`notifications`:
+  the notification opened) keeps it natively until the page takes it with a command and evaluates
+  `window.dispatchEvent(new Event(...))` in the webview: the apps' capability grants only the
+  plugins' permission sets, not Tauri's event plugin. On macOS, UserNotifications aborts a process
+  with no bundle (`tvs run desktop`): check `NSBundle.mainBundle` first.
 
 ## Hot updates
 

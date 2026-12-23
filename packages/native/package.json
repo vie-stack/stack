@@ -2,7 +2,7 @@
   "name": "@vie-stack/native",
   "version": "0.0.0",
   "license": "AGPL-3.0-only",
-  "description": "Native features for the desktop and phone apps tvs builds (Tauri 2): save an image or a video to the photo library, the system share sheet, pick files, photos and videos, open a web address in the system's browser. Each one is an opt-in subpath and a Rust plugin that tvs builds into the app only when tvs.config.ts lists it.",
+  "description": "Native features for the desktop and phone apps tvs builds (Tauri 2): save an image or a video to the photo library, the system share sheet, pick files, photos and videos, open a web address in the system's browser, local notifications. Each one is an opt-in subpath and a Rust plugin that tvs builds into the app only when tvs.config.ts lists it.",
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -31,6 +31,10 @@
     "./open": {
       "types": "./dist/open.d.ts",
       "import": "./dist/open.js"
+    },
+    "./notifications": {
+      "types": "./dist/notifications.d.ts",
+      "import": "./dist/notifications.js"
     }
   },
   "scripts": {

@@ -208,7 +208,7 @@ export function resolveConfig(value: unknown, file: string): ResolvedConfig {
       problems.push('ios.exportMethod must be "app-store-connect", "release-testing" or "debugging"');
   }
   if (c.plugins !== undefined) {
-    const known = ["photos", "share", "pick", "open"];
+    const known = ["photos", "share", "pick", "open", "notifications"];
     if (!Array.isArray(c.plugins) || c.plugins.some((p) => !known.includes(p)))
       problems.push(`plugins must be a list of ${known.join(", ")} (got ${JSON.stringify(c.plugins)})`);
   }

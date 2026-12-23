@@ -1,0 +1,31 @@
+[package]
+name = "tauri-plugin-tvs-notifications"
+version = "0.0.0"
+description = "Local notifications: scheduled by the system on phones (Android, iOS), shown at once on desktops, with the permission and the notification the user opened, for @vie-stack/native/notifications."
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+links = "tauri-plugin-tvs-notifications"
+
+[dependencies]
+tauri = { version = "2" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# macOS: the UserNotifications framework (the crates Tauri's own windows already use).
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSDictionary", "NSArray", "NSError", "NSObject", "NSBundle"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+
+# Windows: toasts, the crate Tauri maintains for them.
+[target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "0.7"
+
+# Linux: the desktop's notification server over D-Bus.
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "android", target_os = "ios"))))'.dependencies]
+notify-rust = { version = "4", default-features = false, features = ["z"] }
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

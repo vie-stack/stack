@@ -163,7 +163,7 @@ field is refused.
 | `photoLibraryUsage`    | a sentence with `name`   | The text iOS shows when the `photos` plugin first asks to add to the library.                               |
 
 `plugins` (default `[]`): the native plugins of [`@vie-stack/native`](../native/README.md) to build
-into the desktop and phone apps: `"photos"`, `"share"`, `"pick"`, `"open"`. Each is a Rust crate (with its
+into the desktop and phone apps: `"photos"`, `"share"`, `"pick"`, `"open"`, `"notifications"`. Each is a Rust crate (with its
 Kotlin and Swift code) that `tvs` adds to the Tauri project; an app that lists none has none of
 their code, native or JavaScript.
 
