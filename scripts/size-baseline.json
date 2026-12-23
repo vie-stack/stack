@@ -146,5 +146,9 @@
   "virtual": {
     "min": 62778,
     "gzip": 23958
+  },
+  "native-open": {
+    "min": 1305,
+    "gzip": 801
   }
 }

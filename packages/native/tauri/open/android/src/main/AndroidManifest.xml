@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nothing to declare: an ACTION_VIEW intent of a web address needs no permission and no query. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" />

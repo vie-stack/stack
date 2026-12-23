@@ -3,6 +3,7 @@ import { isNativeApp, isNativeError, NativeError } from "@vie-stack/native";
 import { saveToPhotos } from "@vie-stack/native/photos";
 import { clearPicked, pickedUrl, pickFiles, pickMedia, readPicked } from "@vie-stack/native/pick";
 import { share } from "@vie-stack/native/share";
+import { isWebAddress, openUrl } from "@vie-stack/native/open";
 
 interface Call {
   command: string;
@@ -131,6 +132,42 @@ describe("share", () => {
   it("needs something to share", async () => {
     fakeTauri();
     expect(await share({}).catch((x: unknown) => x)).toMatchObject({ code: "BAD_INPUT" });
+  });
+});
+
+describe("open", () => {
+  it("sends an http or https address to the plugin", async () => {
+    const calls = fakeTauri(() => ({}));
+    await openUrl("https://example.test/a?b=c&d=e");
+    await openUrl("HTTP://example.test");
+    expect(calls).toEqual([
+      { command: "plugin:tvs-open|open_url", args: { url: "https://example.test/a?b=c&d=e" }, headers: undefined },
+      { command: "plugin:tvs-open|open_url", args: { url: "HTTP://example.test" }, headers: undefined },
+    ]);
+  });
+
+  it("refuses any other address before it reaches the app", async () => {
+    const calls = fakeTauri(() => ({}));
+    for (const url of [
+      "file:///etc/hosts",
+      "javascript:alert(1)",
+      "intent://x#Intent;end",
+      "https://",
+      "https:///a",
+      "https://a.test/ b",
+      "",
+    ]) {
+      expect(isWebAddress(url)).toBe(false);
+      expect(await openUrl(url).catch((x: unknown) => x)).toMatchObject({ code: "BAD_INPUT" });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("names the plugin when the app was built without it", async () => {
+    fakeTauri(() => new Error("plugin tvs-open not found"));
+    const e = await openUrl("https://example.test").catch((x: unknown) => x);
+    expect(e).toMatchObject({ code: "NOT_INCLUDED" });
+    expect((e as Error).message).toContain('add "open" to plugins in tvs.config.ts');
   });
 });
 

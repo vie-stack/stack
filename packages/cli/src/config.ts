@@ -10,9 +10,10 @@ export type MobilePlatformName = "android" | "ios";
 /**
  * A native plugin of `@vie-stack/native` that the desktop and mobile apps include: `photos` (save an
  * image or a video to the photo library), `share` (the system share sheet), `pick` (pick files,
- * photos or videos). A plugin that is not listed is not built into the app.
+ * photos or videos), `open` (a web address in the system's browser). A plugin that is not listed is not
+ * built into the app.
  */
-export type NativePluginName = "photos" | "share" | "pick";
+export type NativePluginName = "photos" | "share" | "pick" | "open";
 
 /** A desktop platform: an app for macOS, Windows or Linux, built with Tauri 2 on that same OS. */
 export type DesktopPlatformName = "mac" | "windows" | "linux";

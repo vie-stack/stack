@@ -11,6 +11,8 @@ Native features for the desktop and phone apps that [`tvs`](../cli/README.md) bu
   chooser or iOS's activity sheet.
 - **Pick files and media** (`@vie-stack/native/pick`): the system's document picker and photo
   picker on phones (no permission needed), an open dialog on desktops.
+- **Open a web address** (`@vie-stack/native/open`): an http or https address in the system's
+  browser, outside the app (a webview's `window.open` opens nothing there, or a second webview).
 
 Each feature is **opt in twice**: a subpath the page imports, and a Rust plugin (with its Kotlin
 and Swift code) that `tvs` builds into the app only when `tvs.config.ts` lists it in `plugins`. An
@@ -23,9 +25,10 @@ app that uses none has no code of it, in the page or in the app. The root entry 
 | `@vie-stack/native/photos` | about 1.4 KB                   |
 | `@vie-stack/native/share`  | about 1.3 KB                   |
 | `@vie-stack/native/pick`   | about 0.9 KB                   |
+| `@vie-stack/native/open`   | about 0.8 KB                   |
 
 `pnpm size` in this repository measures these numbers (`plain-native`, `native-photos`,
-`native-share`, `native-pick`).
+`native-share`, `native-pick`, `native-open`).
 
 ## Install
 
@@ -37,7 +40,7 @@ pnpm add @vie-stack/native
 // tvs.config.ts
 export default defineConfig({
   // ...
-  plugins: ["photos", "share", "pick"],
+  plugins: ["photos", "share", "pick", "open"],
 });
 ```
 
@@ -54,6 +57,7 @@ import { isNativeApp, isNativeError } from "@vie-stack/native";
 import { saveToPhotos } from "@vie-stack/native/photos";
 import { share } from "@vie-stack/native/share";
 import { pickMedia, pickedUrl } from "@vie-stack/native/pick";
+import { openUrl } from "@vie-stack/native/open";
 
 if (isNativeApp()) {
   // A canvas picture into the library (Android: Pictures/Shots).
@@ -68,6 +72,9 @@ if (isNativeApp()) {
   // A photo the user picks, shown in an <img>.
   const [photo] = await pickMedia({ kind: "image" });
   if (photo) img.src = await pickedUrl(photo);
+
+  // A page in the system's browser.
+  await openUrl("https://example.com/help");
 }
 ```
 
@@ -100,6 +107,15 @@ adding to the library (`DENIED` when refused).
 says whether the user shared: `{ completed, activity }`). A file is `{ data, name?, type? }` (written
 to the app's cache first) or `{ path, type? }`. Desktops have no share sheet: it rejects with
 `UNSUPPORTED` there.
+
+### `@vie-stack/native/open`
+
+`openUrl(url)` gives an http or https address to the system's browser and resolves once the system
+took it: the default browser on macOS (`open`), Windows (`url.dll`'s handler, no shell) and Linux
+(`xdg-open`), an `ACTION_VIEW` intent on Android (the browser, or the app the user chose for the
+address), `UIApplication.open` on iOS. Any other address (`file:`, `javascript:`, another app's
+scheme, one with a blank) rejects with `BAD_INPUT`, checked in the page (`isWebAddress`) and again in
+the plugin. `UNSUPPORTED` on an Android device with no app that opens web addresses.
 
 ### `@vie-stack/native/pick`
 
@@ -136,6 +152,7 @@ Each pick resolves with `{ path, name, type, size }` for each file, a copy in th
 | `photos` | media store (Pictures, Movies)        | Photos library (add only) | the user's Pictures or Movies folder |
 | `share`  | the chooser (files by a FileProvider) | the activity sheet        | no (`UNSUPPORTED`)                   |
 | `pick`   | document picker, photo picker         | Files, Photos pickers     | the open dialog (Linux: the portal)  |
+| `open`   | `ACTION_VIEW` (the browser)           | `UIApplication.open`      | the default browser                  |
 
 ## Tested on
 
