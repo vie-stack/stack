@@ -172,6 +172,20 @@ describe("mobileTauriConfig", () => {
 });
 
 describe("plugins in the Tauri project", () => {
+  it("wires the notifications plugin of @vie-stack/native with its permission set", () => {
+    const config = { id: "a.b", name: "A", version: "1.0.0", plugins: ["notifications"] } as TvsConfig;
+    const [shell, notes] = projectPlugins(config, true);
+    expect(shell.crate).toBe("tauri-plugin-tvs-mobile");
+    expect(notes).toMatchObject({
+      crate: "tauri-plugin-tvs-notifications",
+      pkg: "@vie-stack/native",
+      dir: "tauri/notifications",
+      permission: "tvs-notifications:default",
+    });
+    expect(notes.mobileOnly).toBeUndefined();
+    expect(pluginsRs([notes])).toContain("    let builder = builder.plugin(tauri_plugin_tvs_notifications::init());");
+  });
+
   it("adds the shell on phones only, and each plugin of the config", () => {
     const config = { id: "a.b", name: "A", version: "1.0.0", plugins: ["share", "pick"] } as TvsConfig;
     expect(projectPlugins(config, false).map((p) => p.crate)).toEqual([

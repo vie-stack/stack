@@ -4,6 +4,17 @@ import { saveToPhotos } from "@vie-stack/native/photos";
 import { clearPicked, pickedUrl, pickFiles, pickMedia, readPicked } from "@vie-stack/native/pick";
 import { share } from "@vie-stack/native/share";
 import { isWebAddress, openUrl } from "@vie-stack/native/open";
+import {
+  cancelNotifications,
+  canScheduleNotifications,
+  notificationPermission,
+  onNotificationOpened,
+  requestNotificationPermission,
+  scheduledNotifications,
+  scheduleNotification,
+  showNotification,
+  takeOpenedNotification,
+} from "@vie-stack/native/notifications";
 
 interface Call {
   command: string;
@@ -196,5 +207,114 @@ describe("pick", () => {
     const clear = fakeTauri(() => null);
     await clearPicked();
     expect(clear[0].command).toBe("plugin:tvs-pick|clear");
+  });
+});
+
+describe("notifications", () => {
+  it("asks for the permission and says whether the system schedules", async () => {
+    const calls = fakeTauri((c) =>
+      c.command.endsWith("|can_schedule") ? true : c.command.endsWith("|permission") ? "prompt" : "granted",
+    );
+    expect(await notificationPermission()).toBe("prompt");
+    expect(await requestNotificationPermission()).toBe("granted");
+    expect(await canScheduleNotifications()).toBe(true);
+    expect(calls.map((c) => c.command)).toEqual([
+      "plugin:tvs-notifications|permission",
+      "plugin:tvs-notifications|request_permission",
+      "plugin:tvs-notifications|can_schedule",
+    ]);
+  });
+
+  it("shows, schedules (a Date or ms) and cancels by id, with the app's data", async () => {
+    const calls = fakeTauri(() => null);
+    await showNotification({ id: 7, title: "Now" });
+    await scheduleNotification({
+      id: 8,
+      title: "Later",
+      body: "At nine",
+      data: "/movie/1",
+      at: new Date(1_900_000_000_000.4),
+    });
+    await scheduleNotification({ id: -9, title: "Ms", at: 1_900_000_000_123 });
+    await cancelNotifications([8, -9]);
+    await cancelNotifications([]);
+    expect(calls.map((c) => [c.command, c.args])).toEqual([
+      ["plugin:tvs-notifications|show", { id: 7, title: "Now", body: "", data: null }],
+      [
+        "plugin:tvs-notifications|schedule",
+        { id: 8, title: "Later", body: "At nine", data: "/movie/1", at: 1_900_000_000_000 },
+      ],
+      ["plugin:tvs-notifications|schedule", { id: -9, title: "Ms", body: "", data: null, at: 1_900_000_000_123 }],
+      ["plugin:tvs-notifications|cancel", { ids: [8, -9] }],
+    ]);
+  });
+
+  it("refuses an id that is not a 32-bit integer, a missing title or time, before any call", async () => {
+    const calls = fakeTauri(() => null);
+    for (const bad of [
+      showNotification({ id: 1.5, title: "x" }),
+      showNotification({ id: 2 ** 31, title: "x" }),
+      showNotification({ id: 1, title: "" }),
+      scheduleNotification({ id: 1, title: "x", at: Number.NaN }),
+      cancelNotifications([1, 2 ** 40]),
+    ])
+      expect(await bad.catch((x: unknown) => x)).toMatchObject({ code: "BAD_INPUT" });
+    expect(calls).toEqual([]);
+  });
+
+  it("keeps the codes a desktop or a refusal gives", async () => {
+    fakeTauri(
+      (c) =>
+        new Error(
+          c.command.endsWith("|schedule")
+            ? "UNSUPPORTED: desktops schedule no notification"
+            : "DENIED: notifications are not allowed",
+        ),
+    );
+    expect(await scheduleNotification({ id: 1, title: "x", at: 2e12 }).catch((x: unknown) => x)).toMatchObject({
+      code: "UNSUPPORTED",
+    });
+    expect(await showNotification({ id: 1, title: "x" }).catch((x: unknown) => x)).toMatchObject({ code: "DENIED" });
+  });
+
+  it("lists the scheduled ones, data left out when there is none", async () => {
+    fakeTauri(() => [
+      { id: 1, title: "A", body: "b", data: "/tv/2", at: 5 },
+      { id: 2, title: "B", data: null, at: 6 },
+    ]);
+    expect(await scheduledNotifications()).toEqual([
+      { id: 1, title: "A", body: "b", data: "/tv/2", at: 5 },
+      { id: 2, title: "B", body: "", data: undefined, at: 6 },
+    ]);
+  });
+
+  it("gives the opened notification once: at start, on the plugin's event and when the app comes back", async () => {
+    const listeners: Record<string, (() => void)[]> = {};
+    const target = {
+      addEventListener: (t: string, f: () => void) => (listeners[t] ??= []).push(f),
+      removeEventListener: (t: string, f: () => void) => (listeners[t] = (listeners[t] ?? []).filter((g) => g !== f)),
+    };
+    let next: unknown = { id: 3, data: "/movie/9" };
+    fakeTauri(() => {
+      const found = next;
+      next = null;
+      return found;
+    });
+    Object.assign((globalThis as unknown as { window: object }).window, target);
+    const seen: unknown[] = [];
+    const stop = onNotificationOpened((n) => seen.push(n));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(seen).toEqual([{ id: 3, data: "/movie/9" }]);
+    next = { id: 4, data: null };
+    for (const f of listeners["tvs-notification-opened"]) f();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(seen).toEqual([
+      { id: 3, data: "/movie/9" },
+      { id: 4, data: undefined },
+    ]);
+    stop();
+    expect(listeners["tvs-notification-opened"]).toEqual([]);
+    expect(listeners.focus).toEqual([]);
+    expect(await takeOpenedNotification()).toBeNull();
   });
 });

@@ -1,0 +1,6 @@
+/target
+Cargo.lock
+/android/.tauri
+/android/build
+/ios/.tauri
+/ios/.build

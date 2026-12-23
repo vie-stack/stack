@@ -1,0 +1,12 @@
+[default]
+description = "Ask for the permission to notify, show, schedule, list and cancel local notifications, and read the one the user opened."
+permissions = [
+  "allow-permission",
+  "allow-request-permission",
+  "allow-can-schedule",
+  "allow-show",
+  "allow-schedule",
+  "allow-cancel",
+  "allow-scheduled",
+  "allow-take-opened",
+]

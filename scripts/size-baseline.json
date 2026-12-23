@@ -103,6 +103,10 @@
     "min": 10121,
     "gzip": 4289
   },
+  "native-notifications": {
+    "min": 2361,
+    "gzip": 1194
+  },
   "native-photos": {
     "min": 2583,
     "gzip": 1401

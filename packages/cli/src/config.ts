@@ -13,7 +13,7 @@ export type MobilePlatformName = "android" | "ios";
  * photos or videos), `open` (a web address in the system's browser). A plugin that is not listed is not
  * built into the app.
  */
-export type NativePluginName = "photos" | "share" | "pick" | "open";
+export type NativePluginName = "photos" | "share" | "pick" | "open" | "notifications";
 
 /** A desktop platform: an app for macOS, Windows or Linux, built with Tauri 2 on that same OS. */
 export type DesktopPlatformName = "mac" | "windows" | "linux";
