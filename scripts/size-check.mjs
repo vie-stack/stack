@@ -23,6 +23,8 @@
 //   nothing of micro nor of hot-update's mini app side (the loader, the IndexedDB store), and no
 //   other plain app holds its module. hot-update-tauri-indexeddb shows what the IndexedDB fallback
 //   (@js-stack/hot-update/app-indexeddb, with the loader) adds to it.
+//   No app but dom holds @js-stack/renderer/dom, plain or not, and dom holds none of the WebGL modules
+//   and no StyleX code.
 //   No app holds anything of @vie-stack/cli (a devDependency: tvs.config.ts and the tvs binary run
 //   in Node, never in the app).
 // - Every other app shows what one subpath costs on top of the plain app its first comment names
@@ -41,7 +43,7 @@ const baselineFile = fileURLToPath(new URL("./size-baseline.json", import.meta.u
 const write = process.argv.includes("--write");
 // Modules of the opt-in subpaths, in the packages' dist.
 const OPT_IN =
-  /\/(micro\/dist\/(solid|vite|polyfills)|hot-update\/dist\/(js-crypto|tauri|app-indexeddb|node|node\/[\w-]+)|api\/dist\/(auth|solid)|renderer\/dist\/(animation|glide|virtual|stats|image-url|dynamic-texture|backdrop|resize|subpixel|solid|solid\/jsx-runtime|solid\/nav)|focus\/dist\/(repeat|memory)|native\/dist\/(photos|share|pick|open|notifications))\.js$/;
+  /\/(micro\/dist\/(solid|vite|polyfills)|hot-update\/dist\/(js-crypto|tauri|app-indexeddb|node|node\/[\w-]+)|api\/dist\/(auth|solid)|renderer\/dist\/(animation|glide|virtual|stats|image-url|dynamic-texture|backdrop|resize|subpixel|dom|solid|solid\/jsx-runtime|solid\/nav)|focus\/dist\/(repeat|memory)|native\/dist\/(photos|share|pick|open|notifications))\.js$/;
 // Modules of the host side, which a mini app's entry must not pull in.
 const HOST_SIDE = /\/(micro\/dist\/(host|compat|errors|index)|hot-update\/dist\/[\w/-]+)\.js$/;
 // Modules of @vie-stack/nativescript, the Apple TV host, which no size app (no web app) may hold.
@@ -96,6 +98,18 @@ for (const file of apps) {
   const cli = r.modules.filter((m) => /\/cli\/dist\//.test(m));
   if (cli.length)
     errors.push(`${name} contains @vie-stack/cli, which must never ship in an app:\n    ${cli.join("\n    ")}`);
+  // @js-stack/renderer/dom is in no app but its own: an app on the WebGL renderer (the root or any other
+  // subpath) holds not a byte of it. And the DOM renderer holds none of the WebGL one, nor StyleX code
+  // (its CSS is compiled at the package's build).
+  const domModule = r.modules.filter((m) => m.endsWith("/renderer/dist/dom.js"));
+  if (name !== "dom" && domModule.length)
+    errors.push(`${name} contains @js-stack/renderer/dom, which it does not import:\n    ${domModule.join("\n    ")}`);
+  if (name === "dom") {
+    const gl = r.modules.filter(
+      (m) => /\/renderer\/dist\/(renderer|gl|atlas|images)\.js$/.test(m) || /stylex/i.test(m),
+    );
+    if (gl.length) errors.push(`dom contains the WebGL renderer or StyleX:\n    ${gl.join("\n    ")}`);
+  }
   if (name.startsWith("plain-")) {
     const leaked = r.modules.filter(
       (m) =>

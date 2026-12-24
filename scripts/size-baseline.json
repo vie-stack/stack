@@ -67,6 +67,10 @@
     "min": 69287,
     "gzip": 26082
   },
+  "dom": {
+    "min": 21652,
+    "gzip": 7552
+  },
   "dynamic-texture-resize": {
     "min": 61821,
     "gzip": 23108

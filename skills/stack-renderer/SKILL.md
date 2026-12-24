@@ -235,6 +235,21 @@ mixed --apps viestack,viestack-glide`).
   set to the new screen, an object no node is clipped by, so `collect` works out `inView` again. Another
   `ratio` also sets `keysFor` to `null` and marks every node `DIRTY_VISUAL | DIRTY_TRANSFORM`; a new
   size alone marks the nodes that were culled or waited for a texture.
+- The DOM output (`src/dom.ts`, `@js-stack/renderer/dom`, `createDomRenderer`) is optional and never the
+  default: the WebGL renderer stays every app's output (on a Tizen 5.5 TV the DOM drew 12 to 27 frames a
+  second on a held key against 44 to 52). It reuses the node tree, the dirty flags, `runLayout` and
+  `layoutText` and writes each dirty node into an absolutely placed element once a frame (`walk`, `write`:
+  `transform`/`width`/`height`, `opacity`, the fill, gradient, radius, shadow and border, an `<img>` shown
+  once decoded, one `<span>` a text line placed on the WebGL renderer's baseline by a probe read once per
+  font). Its owner is a `NodeOwner` of its own (`detach` takes out only the top of what leaves, so a subtree
+  put back is one insert). Fixed CSS only through StyleX (`stylex.create` in `dom.ts`), compiled at the
+  build by `dom-stylex.js` (`runtimeInjection: false`, `useLayers: false` for Chrome 53, no StyleX import
+  left: the build throws if one is), a string (`DOM_CSS`) and `dist/dom.css`; values that change are
+  written to `el.style`. It imports nothing of `./backdrop`: it reads a backdrop's fields and wraps the
+  instance's `_changed`, so `./backdrop` and every other module stay the same bytes. Keep it that way: a
+  change for the DOM goes in `dom.ts`, never in a module a WebGL app holds (the size check fails any app
+  but `dom` that holds it; compare `dist` with main's: only `dom.*` may differ). Check: `test/dom.test.ts`
+  (happy-dom), and the size app `dom`.
 - `subpixel` (`src/subpixel.ts`, `@js-stack/renderer/subpixel`, passed as the option `subpixel`) is a
   subclass of `GLBackend`. The core calls it `sub` (null without the option). It rounds with `px`:
   `Math`, or with the option the backend, whose `round`, `floor` and `ceil` do nothing: text, layer offsets (`layerOrigin`) and clips
@@ -353,7 +368,7 @@ maxTexture, noUint })`).
   resolution, no lossy resize. A change meant to draw the same picture shows 0 differing pixels
   in `capture --diff` (below) before and after; explain any pixel that differs or drop the change.
 - Opt-in parts stay subpaths: the root never imports `animation`, `glide`, `virtual`, `stats`, `image-url`, `dynamic-texture`, `backdrop`,
-  `resize`, `subpixel` or `solid`,
+  `resize`, `subpixel`, `dom` or `solid`,
   and imports `@vie-stack/focus` nowhere but as a type in `solid`. Check with `pnpm size`.
 - Chromium 68 rules apply (no class fields: `declare` and assign in the constructor).
 - Do not read or copy the source of proprietary renderers. `@solidtv/*` is MIT and

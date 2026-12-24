@@ -19,8 +19,9 @@ export function packageConfig(dir) {
     const path = built.replace(/^\.\/dist\//, "src/").replace(/\.js$/, "");
     return [".ts", ".tsx"].map((ext) => path + ext).find((f) => existsSync(join(dir, f)));
   };
+  // An export that is a plain file (a stylesheet) is not an entry point.
   const input = Object.values(pkg.exports)
-    .map((e) => source(e.import))
+    .map((e) => typeof e === "object" && e.import && source(e.import))
     .filter(Boolean);
   return {
     input: input.map((f) => join(dir, f)),

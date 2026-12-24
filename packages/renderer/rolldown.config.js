@@ -1,3 +1,5 @@
 import { packageConfig } from "../../rolldown.shared.js";
+import { domStyles } from "./dom-stylex.js";
 
-export default packageConfig(import.meta.dirname);
+const config = packageConfig(import.meta.dirname);
+export default { ...config, plugins: [domStyles()] };

@@ -23,6 +23,10 @@ description: Keep vie-stack packages small and runnable on old TV engines - opti
 built `dist`, with `solid-js`, `@solidjs/*`, `@module-federation/*` and `@tanstack/*` external)
 and gzips it.
 
+- **The DOM renderer** (`dom.ts`, `@js-stack/renderer/dom`): no app but the size app `dom` may hold
+  `renderer/dist/dom.js`, plain or not, and `dom` holds none of the WebGL modules (`renderer`, `gl`,
+  `atlas`, `images`) and nothing of StyleX. Its StyleX is compiled at the package's build
+  (`packages/renderer/dom-stylex.js`), so the root and every other subpath are the same bytes with it.
 - **Plain apps** (`plain-*.ts`): must hold no module matching `OPT_IN`; `plain-remote` must also
   hold none of the host side (`HOST_SIDE`: micro's host modules and all of hot-update), and
   `plain-host` nothing of hot-update, `plain-renderer` nothing of focus, `plain-focus` nothing of

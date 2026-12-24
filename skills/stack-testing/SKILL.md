@@ -1,6 +1,6 @@
 ---
 name: stack-testing
-description: How to test vie-stack - Vitest from source, @js-stack/micro tests on a real Module Federation instance with fake mini apps (fake-remote.ts), Solid helper tests with createRoot and createEffect, @js-stack/api tests on a fake fetch, @js-stack/player tests on happy-dom with fake YouTube and TikTok players, window.Hls, window.shaka and google.ima, @vie-stack/nativescript tests on a stand-in of the canvas polyfill's globals, a fake UIKit and mocked NativeScript modules, the focus engine and the renderer's CPU-side parts (layout, atlas, nodes, animation, virtual lists), the browser check of the built example (scripts/example-check.mjs), and the renderer benchmark. Use when writing or fixing tests, or deciding what a change needs tested.
+description: How to test vie-stack - Vitest from source, @js-stack/micro tests on a real Module Federation instance with fake mini apps (fake-remote.ts), Solid helper tests with createRoot and createEffect, @js-stack/api tests on a fake fetch, @js-stack/player tests on happy-dom with fake YouTube and TikTok players, window.Hls, window.shaka and google.ima, @vie-stack/nativescript tests on a stand-in of the canvas polyfill's globals, a fake UIKit and mocked NativeScript modules, the focus engine and the renderer's CPU-side parts (layout, atlas, nodes, animation, virtual lists) and its DOM output on happy-dom, the browser check of the built example (scripts/example-check.mjs), and the renderer benchmark. Use when writing or fixing tests, or deciding what a change needs tested.
 ---
 
 # Testing
@@ -230,6 +230,13 @@ flat (blurred) and the tint is mixed in, its child is sharp, and `backdrop.stats
 what is behind it changes. `--cost` prints frame times. `packages/renderer/test/backdrop.test.ts` tests
 the GL side with `fake-gl.ts` (`createdFramebuffers`, `framebufferDraws`, `passes`; `noFramebuffer` in
 `FakeGPU` for a GPU that cannot draw into a texture).
+
+`packages/renderer/test/dom.test.ts` (`// @vitest-environment happy-dom`) tests `@js-stack/renderer/dom`: a
+renderer made with `schedule: () => {}` and a `measure` of its own, flushed by hand, its elements read through
+`elementOf(node)` (place, size, color, the text's spans, the `<img>` and its load told once, a subtree put
+back as one element, `onLayout`, the CSS once and with no `@layer`, `/resize`, a backdrop as
+`backdrop-filter` and its fallback with `CSS.supports` stubbed). Vitest compiles `dom.ts`'s StyleX with the
+same plugin as the build (`domStyles` from `packages/renderer/dom-stylex.js`, in `vitest.config.js`).
 
 ## The example check
 
