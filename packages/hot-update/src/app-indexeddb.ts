@@ -468,16 +468,21 @@ export function rewriteHtml(html: string, entry: string, urls: Record<string, st
 function showDocument(html: string): void {
   const parsed = new DOMParser().parseFromString(html, "text/html");
   const root = document.importNode(parsed.documentElement, true);
-  document.replaceChild(root, document.documentElement);
-  // Scripts brought from another document do not run: each is made again.
-  const scripts = root.querySelectorAll("script");
-  for (let i = 0; i < scripts.length; i++) {
-    const old = scripts[i];
+  // Scripts brought from another document do not run, so each is made again; but an old engine (Chrome 53) runs
+  // them as they enter the page: they are taken out first, or the bundle would run twice there.
+  const scripts: [Comment, HTMLScriptElement][] = [];
+  const brought = root.querySelectorAll("script");
+  for (let i = 0; i < brought.length; i++) {
+    const old = brought[i];
     const script = document.createElement("script");
     for (let j = 0; j < old.attributes.length; j++)
       script.setAttribute(old.attributes[j].name, old.attributes[j].value);
     script.async = false;
     script.text = old.text;
-    old.parentNode!.replaceChild(script, old);
+    const place = document.createComment("");
+    old.parentNode!.replaceChild(place, old);
+    scripts.push([place, script]);
   }
+  document.replaceChild(root, document.documentElement);
+  for (const [place, script] of scripts) place.parentNode!.replaceChild(script, place);
 }
