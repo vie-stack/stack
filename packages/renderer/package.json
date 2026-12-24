@@ -51,6 +51,11 @@
       "types": "./dist/subpixel.d.ts",
       "import": "./dist/subpixel.js"
     },
+    "./dom": {
+      "types": "./dist/dom.d.ts",
+      "import": "./dist/dom.js"
+    },
+    "./dom.css": "./dist/dom.css",
     "./solid": {
       "types": "./dist/solid.d.ts",
       "import": "./dist/solid.js"
@@ -69,9 +74,13 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
+    "@babel/core": "^7.29.0",
     "@solidjs/universal": "^2.0.5",
-    "@vie-stack/focus": "workspace:*",
+    "@stylexjs/babel-plugin": "^0.19.2",
+    "@stylexjs/stylex": "^0.19.2",
     "@types/node": "^22.0.0",
+    "@vie-stack/focus": "workspace:*",
+    "happy-dom": "^20.0.0",
     "solid-js": "^2.0.5"
   },
   "peerDependencies": {

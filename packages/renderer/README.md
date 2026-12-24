@@ -545,6 +545,50 @@ Everything at 0.3 px a frame, how far each frame's step is from 0.3 px (RMS, in 
 - An animation of `/animation` ends when a quarter pixel is left, which is then one step. For exact
   frames, set the places yourself for each frame and call `flush()`.
 
+### `@js-stack/renderer/dom`
+
+An optional output: the same nodes drawn as DOM elements instead of WebGL. The WebGL renderer stays the
+default and the faster one, on a TV above all; take this one where a page wants real elements (a desktop or
+a phone page, a test in a browser) and measure it first. `createDomRenderer(options)` returns the
+`Renderer` interface (`root`, `createNode`, `requestFrame`, `addTicker`, `onFrame`, `flush`, `measureText`,
+`stats`; `preload` does nothing) and `elementOf(node)`. The tree, the dirty flags, rows and columns and the
+text layout are the renderer's own; once a frame each dirty node is written into its absolutely placed
+element (place, size, colors, gradient, radius, alpha, border and shadow on the element's own style; a
+picture is an `<img>` shown once decoded; a text line a `<span>`). The fixed CSS (the root, a node, a text
+line, a clip, a hidden node, a layer, a picture) is compiled from StyleX when the package is built
+(`dom-stylex.js`, no `@layer`, so Chrome 53 reads it): the module holds it as a string (`DOM_CSS`) and puts
+it in a `<style>` once (`css: { nonce }`, or `css: false` and a link to `@js-stack/renderer/dom.css`); no
+StyleX code ships. `canvas` is the root element: the stage scales to its CSS width.
+
+| Option       | Default                       | What it does                                                                   |
+| ------------ | ----------------------------- | ------------------------------------------------------------------------------ |
+| `target`     | `document.body`               | The element the root goes in.                                                  |
+| `document`   | the target's                  | The document the elements are made in.                                         |
+| `width`      | `1920`                        | The stage's width in stage pixels.                                             |
+| `height`     | `1080`                        | The stage's height.                                                            |
+| `ratio`      | `1`                           | Kept as `renderer.ratio`; the browser draws at its own resolution.             |
+| `clearColor` | black                         | The root's background.                                                         |
+| `css`        | `true`                        | Puts `DOM_CSS` in the head once; `{ nonce }` for a CSP; `false` leaves it out. |
+| `measure`    | the browser's, on a 2D canvas | Measures a line of text.                                                       |
+| `schedule`   | `requestAnimationFrame`       | Asks for a frame (a test passes its own and calls `flush()`).                  |
+| `layerHint`  | `false`                       | `will-change: transform` on each translate layer (its own compositor layer).   |
+| `onError`    | `console.error`               | Gets what a callback threw.                                                    |
+
+`/resize` resizes it (the stage's element takes the new size). A backdrop (`/backdrop`) is CSS
+`backdrop-filter`, from Chrome 76: an older browser draws the node's fill and the backdrop's `onFallback`
+gets `"unsupported"`. Limits: a live texture (`/dynamic-texture`) is not drawn; a clip with a radius cuts
+its children with round corners (WebGL cuts them square); one element per node, so a page of many cards
+has thousands of elements, and on a TV (Tizen 5.5) a held key drew 12 to 27 frames a second against 44 to
+52 on WebGL. An app on the WebGL renderer holds none of it: the root and every other subpath are the same
+bytes with or without it (size apps `plain-renderer` and `dom`).
+
+```ts
+import { createDomRenderer } from "@js-stack/renderer/dom";
+
+const renderer = createDomRenderer({ target: document.body, width: 1920, height: 1080 });
+renderer.root.insert(renderer.createNode({ x: 64, y: 64, w: 240, h: 360, color: 0x202030ff, radius: 12 }));
+```
+
 ### `@js-stack/renderer/solid`
 
 A Solid 2 universal renderer with `view` and `text` elements whose props are the node

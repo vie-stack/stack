@@ -1,9 +1,12 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import { domStyles } from "./packages/renderer/dom-stylex.js";
 
 const src = (path) => fileURLToPath(new URL(path, import.meta.url));
 
 export default defineConfig({
+  // `@js-stack/renderer/dom` writes its fixed CSS with StyleX, compiled as the package's build does.
+  plugins: [domStyles()],
   resolve: {
     // Client builds of solid-js; the default node condition picks its server (non-reactive) build.
     conditions: ["browser", "development"],
