@@ -56,7 +56,9 @@ export interface RendererOptions {
   /** Size of an atlas page. Default 2048 (lowered to the GPU's limit). */
   atlasSize?: number;
   /**
-   * Milliseconds per frame for texture uploads and text rasterising; the rest waits for the next
+   * Milliseconds per frame for texture uploads and text rasterising; the text lines on the screen have as
+   * much again from the end of the frame's layout, whatever its pictures took (three times as much while
+   * nothing animates). The rest waits for the next
    * frame so scrolling does not drop frames. At least one upload is done per frame. Default 4.
    */
   uploadBudget?: number;
@@ -373,7 +375,44 @@ export interface RendererOwner extends NodeOwner {
    * pixels in a texture, another canvas size. `ratio` is the pixel ratio from now on.
    */
   redraw(x: number, y: number, w: number, h: number, ratio: number): void;
+  /**
+   * Set by `/text-skeleton`: writes `slot`, the quad of a text line laid out but not drawn yet (its box at
+   * `x`, `y`, `w`, `h` in canvas pixels, `scale` canvas pixels to one of the node's), at alpha `alpha`.
+   */
+  textBar?(
+    write: WriteQuad,
+    node: Node,
+    slot: number,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    scale: number,
+    alpha: number,
+  ): void;
 }
+
+/** @internal Writes one quad (see `writeQuad` in {@link createRenderer}). */
+export type WriteQuad = (
+  slot: number,
+  program: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  pad: number,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  radius: number,
+  border: number,
+  blur: number,
+  c0: number,
+  c1: number,
+  horizontal: boolean,
+  borderColor: number,
+) => void;
 
 /**
  * Runs `fn(arg)`; what it throws goes to `report` and `fallback` is returned. Its own function, so the
@@ -805,6 +844,10 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
   const ready: Pending[] = [];
   let frame = 0;
   let budgetEnd = 0;
+  // Until when this frame rasters text lines on the screen: pictures and layout must not leave them blank.
+  let textEnd = 0;
+  // Whether this frame rastered a line: one always goes, however long the frame.
+  let rastered = false;
   let written = 0;
   // Nodes written in the next frame (text over the upload budget, new nodes off the screen).
   const writeLater = new Set<Node>();
@@ -1248,13 +1291,16 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
     }
   }
 
-  function textEntry(node: Node, key: string, line: string, t: TextLayout): Entry<WebGLTexture> | null {
+  function textEntry(node: Node, key: string, line: string, t: TextLayout, seen: boolean): Entry<WebGLTexture> | null {
     let e = texts.get(key) || null;
     if (e) return e;
-    if (frame > 1 && now() > budgetEnd) {
+    // No room for it lately: tried again with the retry, not each time the node is written.
+    if (noRoomText.has(node)) return null;
+    if (frame > 1 && (seen ? rastered && now() > textEnd : now() > budgetEnd)) {
       writeLater.add(node);
       return null;
     }
+    if (seen) rastered = true;
     const r = canvasText.raster(line, t.font, node._fontSize, t.lineHeight, t.baseline, ratio, maxTexture);
     e = texts.tryAdd(key, r.w, r.h, frame) || null;
     // No room on the GPU now: written again once far quads gave theirs up, or a little later (not in
@@ -1593,7 +1639,7 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
     for (let i = 0; i < lines.length; i++) {
       let e =
         (inView && (loadAll || !st.hid)) || near
-          ? textEntry(node, keys[i]!, lines[i]!.text, t!)
+          ? textEntry(node, keys[i]!, lines[i]!.text, t!, inView)
           : texts.get(keys[i]!) || null;
       // Short of GPU memory, a layer's line far off the screen gives its place up, as a picture does.
       if (e && L > 0 && !near && tight()) {
@@ -1614,7 +1660,22 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
       const line = lines[i]!;
       const e = held ? null : st.textEntries[i]!;
       if (!e) {
-        emptyText(st, i, x, y);
+        // Asked for and not drawn yet: its bar, if the app wants one (`/text-skeleton`).
+        if (owner.textBar && line.width && near && a > 0) {
+          if (st.text[i]! < 0) st.text[i] = alloc();
+          owner.textBar(
+            writeQuad,
+            node,
+            st.text[i]!,
+            x + line.x * s,
+            y + line.y * s,
+            line.width * s,
+            t!.lineHeight * s,
+            s,
+            a,
+          );
+          slotEntry[st.text[i]!] = null;
+        } else emptyText(st, i, x, y);
         continue;
       }
       if (st.text[i]! < 0) st.text[i] = alloc();
@@ -2449,6 +2510,9 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
     const t1 = now();
     runLayout(root);
     const t2 = now();
+    // Longer while nothing moves: a page that opens shows its text a few frames sooner, and no motion waits.
+    textEnd = Math.max(budgetEnd, t2 + uploadBudget * (again ? 1 : 3));
+    rastered = false;
     if (writeLater.size) {
       writeLater.forEach((n) => n.mark(DIRTY_VISUAL));
       writeLater.clear();

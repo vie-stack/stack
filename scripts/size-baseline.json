@@ -151,6 +151,10 @@
     "min": 64787,
     "gzip": 24406
   },
+  "text-skeleton": {
+    "min": 57612,
+    "gzip": 21677
+  },
   "virtual": {
     "min": 62778,
     "gzip": 23958
