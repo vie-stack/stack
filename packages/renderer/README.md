@@ -92,7 +92,7 @@ Colors are `0xRRGGBBAA` numbers or `#rrggbb` / `#rrggbbaa` strings.
 | `imageBudget`       | 128 MB               | Bytes of image textures to keep (whole textures: a 2048 atlas page is 16 MB) before evicting the least recently drawn, of the new image's size first.                                                                                                                                                                                                                                                                                                                                                                                            |
 | `textBudget`        | 16 MB                | Bytes of text textures (one byte per texel).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `atlasSize`         | 2048                 | Size of an atlas page (lowered to the GPU's limit).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `uploadBudget`      | 4                    | Milliseconds per frame for texture uploads and text rasterising; at least one upload per frame.                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `uploadBudget`      | 4                    | Milliseconds per frame for texture uploads and text rasterising; at least one upload per frame. The text lines on the screen have as much again from the end of the frame's layout, whatever its pictures and tickers took (three times as much while nothing animates), and one line at least.                                                                                                                                                                                                                                                  |
 | `uploadByteBudget`  | 2 MB                 | Bytes of pixels uploaded per frame past its first upload, which always goes: a WebGL upload returns before the GPU copies the pixels, so `uploadBudget` does not see its cost. The rest go up in the next frames. It bounds one picture too: the decoder cuts a larger one into bands of at most this many bytes in its worker, one upload each, and the picture shows with its last band (a full HD backdrop in four frames). 512 KB suits a phone.                                                                                             |
 | `preloadMargin`     | 540                  | Images this far outside the screen (stage pixels) are loaded ahead.                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `resizeImages`      | `true`               | Decodes images at their drawn size, so an atlas holds no more pixels than the screen shows, never larger than the file (a picture drawn larger is scaled by the GPU, with nothing more to upload). `false` keeps the file's size and lets the GPU scale it.                                                                                                                                                                                                                                                                                      |
@@ -495,6 +495,35 @@ is lost. When `ratio` changes, quads, layer offsets, text and images are drawn a
 ratio; when only the size changes, `root` lays out again and nodes that come into view load and draw.
 It does nothing when the size is the same or the renderer is destroyed. About 300 bytes gzip; with
 `/dynamic-texture` too, about 1.8 KB for both.
+
+### `@js-stack/renderer/text-skeleton`
+
+```ts
+import { createTextSkeleton } from "@js-stack/renderer/text-skeleton";
+
+const bars = createTextSkeleton(renderer, {
+  color: () => theme.secondary,
+  highlight: () => theme.secondaryLight,
+  animate: () => !reducedMotion.matches,
+});
+```
+
+The renderer rasters a few milliseconds of text a frame (`uploadBudget`), so on a slow device, or when a
+page shows a lot of new text at once, some lines come a few frames after the rest of the page. Without
+this part their places are empty until then. With it, each line that is laid out but not drawn yet shows a
+rounded bar: as wide as the line, as tall as its letters (the font size, centered in its `lineHeight`), one
+per line the layout gives (`maxLines` and the wrap respected), so the text takes its place with no jump. In
+a `textGroup` the bars stand for every line of the group until all are drawn.
+
+- `color`, `highlight`, `animate` and `radius` are functions, read each time a bar is written: a new
+  theme shows in place. `highlight` is the color of a soft sheen that sweeps across all the bars together
+  (one sweep each `period`, 1600 ms); without it, or while `animate()` is `false` (reduced motion), the bars
+  hold still. After a color changes while they hold still, call `refresh()`.
+- A bar is the line's own quad: no node is made, nothing is laid out, and the renderer rests as
+  before once every line is drawn. `destroy()` turns the bars off.
+- Lines past the preload margin, on a hidden node or at alpha 0 get none. `/dom` never leaves text
+  waiting (the browser draws it), so it shows none.
+- **Size.** About 400 B gzip to an app that imports it.
 
 ### `@js-stack/renderer/subpixel`
 

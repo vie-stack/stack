@@ -230,6 +230,15 @@ mixed --apps viestack,viestack-glide`).
   sized for the canvas (the same textures when it changes, so batches keep them). The first three
   blurs are timed with a 1-pixel `readPixels` (`maxMs`). Not with `subpixel` (`Object.getPrototypeOf`
   of the backend). Check: `pnpm backdrop:check`, `test/backdrop.test.ts`.
+- Text lines go on the atlas after the frame's pictures, with time of their own (`textEnd`: `uploadBudget`
+  from the end of the layout, three times as much while no ticker runs, and one line at least): shared with
+  the pictures' time (`budgetEnd`), a slow TV left a page's text blank for up to 0.3 s. That is for the lines
+  on the screen; those in the preload margin keep to `budgetEnd`. A line past it waits in `writeLater`.
+- Text skeletons (`createTextSkeleton`, `@js-stack/renderer/text-skeleton`): the core's one hook is
+  `owner.textBar`, which `writeNode` calls for a line asked for (`near`, alpha above 0) and not drawn, or held
+  by its text group, in the place of `emptyText`: it writes the line's own slot with `PROGRAM_SHAPE`, so the
+  swap is another batch and no other node. The sheen writes the waiting nodes again from `onFrame`, not from
+  a ticker, which would count as motion and cut the text's time. Tests: `test/text-skeleton.test.ts`.
 - `resize(renderer, width, height, ratio?)` (`@js-stack/renderer/resize`): sets the canvas, `screen`,
   `renderer.width`/`height`/`ratio` and `root.setSize`, and deletes no GL texture. Each node's `clip` is
   set to the new screen, an object no node is clipped by, so `collect` works out `inView` again. Another

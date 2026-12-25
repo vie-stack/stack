@@ -747,7 +747,9 @@ describe("text groups", () => {
     card(0, false);
     card(500, true);
     const at = (x: number) => r.drawn().filter((q) => q.y0 >= 100 && q.x0 >= x - 2 && q.x0 < x + 300).length;
-    // Past the upload budget: the new titles wait for the next frame.
+    // Past the upload budget: the new titles wait for the next frame (the first line on the screen never does).
+    const first = R.createNode({ text: "first", fontSize: 20 });
+    R.root.insert(first, R.root.children[0]);
     let t = 0;
     const spy = vi.spyOn(performance, "now").mockImplementation(() => (t += 5000));
     R.flush();
@@ -759,8 +761,9 @@ describe("text groups", () => {
     expect(at(0)).toBe(2);
     expect(at(500)).toBe(2);
     // A new title that waits takes the year away with it until it comes.
-    const title = R.root.children[2]!.children[0]!;
+    const title = R.root.children[3]!.children[0]!;
     const again = vi.spyOn(performance, "now").mockImplementation(() => (t += 5000));
+    first.text = "another first";
     title.text = "Kamen Rider Black";
     R.flush();
     again.mockRestore();
