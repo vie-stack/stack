@@ -785,6 +785,32 @@ describe("translate layers", () => {
     return { ...r, layer, x: () => r.offsets()[0] };
   };
 
+  test("what waited in a layer until it came near is drawn wherever the layer's move ends, also while something else animates", async () => {
+    // The move ends on each of four frames in turn: only one of them looks at once.
+    for (let start = 0; start < 4; start++) {
+      fakeImages({ "a.png": [100, 100] });
+      const { renderer, drawn, settle } = fakeRenderer();
+      const sheet = renderer.createNode({ x: 0, y: 9000, w: 1000, h: 100, layer: true });
+      sheet.insert(renderer.createNode({ w: 100, h: 100, src: "a.png" }));
+      const other = renderer.createNode({ w: 10, h: 10, color: 0xff0000ff });
+      renderer.root.insert(sheet);
+      renderer.root.insert(other);
+      // A spinner elsewhere, on every frame.
+      const stop = renderer.addTicker(() => true);
+      await settle();
+      expect(drawn().filter((q) => q.u1 > 0)).toHaveLength(0);
+      for (let i = 0; i < start; i++) {
+        other.x = i + 1;
+        renderer.flush();
+      }
+      sheet.y = 100;
+      renderer.flush();
+      for (let i = 0; i < 3; i++) await settle();
+      expect(drawn().filter((q) => q.u1 > 0)).toHaveLength(1);
+      stop();
+    }
+  });
+
   test("a layer that moves by a fraction of a pixel is drawn where it is, by even steps", () => {
     const { renderer, layer, x } = scene();
     expect(x()).toBe(0);

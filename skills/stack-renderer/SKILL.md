@@ -86,7 +86,8 @@ create its canvas through `document`.
   space and carry its index in `params.w`; the vertex shader adds `u_offset[layer]` (a uniform per
   program: `GLBackend` uploads the offsets to a program when they changed since it last had them). `wx`/`wy` are positions in the nearest layer's space (`screenRect()`
   adds the layer's `ox`/`oy`). Quads in a layer are not culled; their missing textures wait in
-  `needy` and are checked every 4th frame of a move. 63 layers at most (`MAX_LAYERS` in `gl.ts`):
+  `needy` and are checked every 4th frame of a move, and in the first frame after it whatever else
+  animates (`needyLate`). 63 layers at most (`MAX_LAYERS` in `gl.ts`):
   a layer made past that has no index and its children are written in the outer space; when one
   comes free it takes it and its children move to its space. A shift keeps each quad's layer
   (`params.w`, `slotLayer`), so `shiftNode` writes a node whose quads are in another layer than its
@@ -318,7 +319,7 @@ mixed --apps viestack,viestack-glide`).
   frames drawn before, and a restored context puts it back in the same order). Shown again where
   it was, it moves by nothing, so `shiftNode` checks `near` and a missing texture before it returns on
   a zero move: a node that lost its picture while hidden is written again then, not left blank (the
-  `needy` sweep runs only in a frame where layers move, every 4th while something animates, and never
+  `needy` sweep runs only while layers move, every 4th frame while something animates, and in the first frame after, and never
   for a node outside a layer; a genre grid stayed blank after Back on an LG webOS 4.5 TV). Its entry would
   not be `inList`, so the next upload would evict it and `onEvict` would ask again: a page kept
   hidden behind the one shown asked for its pictures 400 times each in a minute on a full 48 MB TV
