@@ -575,6 +575,8 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
   let quadLayer = 0;
   // Nodes in a layer that wait for a texture until they come near the screen.
   const needy = new Set<Node>();
+  // A layer moved in a frame that did not look at them: the next frame does, whether it moves or not.
+  let needyLate = false;
 
   function assignLayer(node: Node): void {
     for (let i = 1; i < MAX_LAYERS; i++)
@@ -2496,6 +2498,7 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
       !ready.length &&
       !writeLater.size &&
       !preloadNow &&
+      !needyLate &&
       !unrounded;
     if (idle) {
       stats.idle++;
@@ -2530,11 +2533,15 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
         const l = layerNodes[i];
         if (l && layerStamp[i] !== frame) layerOrigin(l, frame);
       }
-      // What waited in a layer for a texture may be near now (every 4th frame of a move: the
-      // preload margin is far wider than 4 frames of scrolling).
-      if (needy.size && (frame % 4 === 0 || !again)) needy.forEach(nearNow);
       if (liveClips.length) clipsMoved = true;
       if (damageOn) addDamage(0, 0, canvas.width, canvas.height);
+    }
+    // What waited in a layer for a texture may be near now: every 4th frame of a move (the preload
+    // margin is far wider than 4 frames of scrolling), and the first frame after it.
+    if (layersMoved || needyLate) {
+      const look = needy.size > 0 && (!layersMoved || frame % 4 === 0 || !again);
+      needyLate = needy.size > 0 && !look;
+      if (look) needy.forEach(nearNow);
     }
     images.trim(frame);
     texts.trim(frame);
@@ -2588,7 +2595,16 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
     stats.imageWorker = decoder.worker;
     sendEvents();
     for (let i = 0; i < listeners.length; i++) attempt(listeners[i]!, stats, undefined, report);
-    if (again || ready.length || readyPreloads.length || writeLater.size || root.flags || settling.size || unrounded)
+    if (
+      again ||
+      ready.length ||
+      readyPreloads.length ||
+      writeLater.size ||
+      root.flags ||
+      settling.size ||
+      unrounded ||
+      needyLate
+    )
       requestFrame();
   }
 
