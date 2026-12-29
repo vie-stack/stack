@@ -55,6 +55,8 @@ export function createRecorder(options: RecorderOptions = {}): Recorder {
   let environment: Environment = {};
   let screenshot: Screenshot | undefined;
   let taking: Promise<void> | undefined;
+  // Whether the picture is of a bug mark. One of an export is only good for that export.
+  let pictured = false;
   let stateAt = -STATE_EVERY;
   let focused: Target | undefined;
   // When the picture was taken: that can keep the main thread busy, which is not the app's doing.
@@ -119,7 +121,9 @@ export function createRecorder(options: RecorderOptions = {}): Recorder {
         fail(error);
       });
     // The export waits for it, but not for one that never comes.
-    taking = Promise.race([next, new Promise<void>((resolve) => setTimeout(resolve, 5000))]);
+    taking = Promise.race([next, new Promise<void>((resolve) => setTimeout(resolve, 5000))]).then(() => {
+      if (ownWork[1] === Infinity) ownWork[1] = now();
+    });
   };
 
   return {
@@ -140,6 +144,7 @@ export function createRecorder(options: RecorderOptions = {}): Recorder {
       ended = undefined;
       screenshot = undefined;
       taking = undefined;
+      pictured = false;
       stateAt = -STATE_EVERY;
       focused = undefined;
       ownWork = [-1, -1];
@@ -203,6 +208,7 @@ export function createRecorder(options: RecorderOptions = {}): Recorder {
         if (note) record.note = cut(String(note), MAX_TEXT);
         buffer!.add(record, record.t);
         addState("bug");
+        pictured = true;
         takeScreenshot();
       });
     },
@@ -231,7 +237,7 @@ export function createRecorder(options: RecorderOptions = {}): Recorder {
       };
     },
     async export() {
-      if (session && !screenshot && !taking) takeScreenshot();
+      if (session && !pictured) takeScreenshot();
       if (taking) await taking;
       const at = now();
       const events = buffer ? buffer.read(at) : [];

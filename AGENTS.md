@@ -525,8 +525,9 @@ for the loader. See the `stack-testing` skill.
   https://vie-stack.github.io/hot-update/, https://vie-stack.github.io/api/ and
   https://vie-stack.github.io/player/ and https://vie-stack.github.io/cli/ (with the desktop guide at
   https://vie-stack.github.io/cli/desktop and the phone guide, which also documents
-  `@vie-stack/native`, at https://vie-stack.github.io/cli/mobile) (Vietnamese under `/vi/`:
-  `/vi/micro/`, `/vi/hot-update/`, `/vi/api/`, `/vi/player/`, `/vi/cli/`).
+  `@vie-stack/native`, at https://vie-stack.github.io/cli/mobile) and
+  https://vie-stack.github.io/debug/ (Vietnamese under `/vi/`:
+  `/vi/micro/`, `/vi/hot-update/`, `/vi/api/`, `/vi/player/`, `/vi/cli/`, `/vi/debug/`).
   It is **not built in this repository**: its pages are Markdown in the
   `vie-stack/vie-stack.github.io` repository (`docs/en/<name>/` and `docs/vi/<name>/`), built by that
   repository's `node src/build.mjs` and served by its Pages. Each README links to its package's

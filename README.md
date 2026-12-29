@@ -7,10 +7,10 @@ under `@vie-stack`.
 
 Docs: https://vie-stack.github.io/micro/, https://vie-stack.github.io/hot-update/,
 https://vie-stack.github.io/api/, https://vie-stack.github.io/player/,
-https://vie-stack.github.io/nativescript/ and https://vie-stack.github.io/cli/ (English), and https://vie-stack.github.io/vi/micro/,
+https://vie-stack.github.io/nativescript/, https://vie-stack.github.io/cli/ and https://vie-stack.github.io/debug/ (English), and https://vie-stack.github.io/vi/micro/,
 https://vie-stack.github.io/vi/hot-update/, https://vie-stack.github.io/vi/api/,
-https://vie-stack.github.io/vi/player/, https://vie-stack.github.io/vi/nativescript/ and
-https://vie-stack.github.io/vi/cli/ (Vietnamese).
+https://vie-stack.github.io/vi/player/, https://vie-stack.github.io/vi/nativescript/,
+https://vie-stack.github.io/vi/cli/ and https://vie-stack.github.io/vi/debug/ (Vietnamese).
 
 | Package                                                      | What it is                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

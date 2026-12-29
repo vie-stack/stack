@@ -1,5 +1,8 @@
 # @js-stack/debug
 
+**Docs: https://vie-stack.github.io/debug/** (English) and https://vie-stack.github.io/vi/debug/
+(Vietnamese): a guide on one page. This README is the full reference.
+
 Records what happened in a JavaScript app (web, phone, TV) and turns it into one report an AI coding
 agent can act on without asking what happened. A person reproduces a bug, or marks one that just
 happened, and the report says it in plain words: the steps, the errors with their stacks, the failed

@@ -157,8 +157,9 @@ describe("typed text", () => {
     press(document.body, "7", { keyCode: 55 });
     press(document.body, "Unidentified", { keyCode: 52 });
     press(document.body, "@", { ctrlKey: true, altKey: true });
+    press(document.body, "👍");
     expect(await eventsOf(closed, "key")).toEqual([]);
-    expect(await eventsOf(closed, "typing")).toMatchObject([{ count: 3 }]);
+    expect(await eventsOf(closed, "typing")).toMatchObject([{ count: 4 }]);
     closed.stop();
     const open = make({ characterKeys: true });
     press(document.body, "k");
@@ -173,6 +174,10 @@ describe("typed text", () => {
     click(seven);
     press(seven, "ArrowLeft", { keyCode: 37 });
     press(seven, "Enter", { keyCode: 13 });
+    // The click a browser makes of that Enter.
+    const made = new MouseEvent("click", { bubbles: true, detail: 0 });
+    Object.defineProperty(made, "isTrusted", { value: true });
+    seven.dispatchEvent(made);
     press(seven, "Escape", { keyCode: 27 });
     const { events } = await recorder.export();
     expect(events).toMatchObject([
@@ -525,6 +530,12 @@ describe("export", () => {
     recorder.bug();
     expect((await recorder.export()).screenshot).toMatchObject({ data: "data:image/png;base64,AAAA" });
     expect(screenshot).toHaveBeenCalledTimes(1);
+    recorder.stop();
+    // Without a mark, each export has a picture of its own.
+    recorder.start();
+    await recorder.export();
+    await recorder.export();
+    expect(screenshot).toHaveBeenCalledTimes(3);
     recorder.stop();
     const onFailure = vi.fn();
     const failing = make({ screenshot: () => Promise.reject(new Error("tainted")), onFailure });

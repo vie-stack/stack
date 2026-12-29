@@ -17,6 +17,8 @@ import type {
 const RUN = 1000;
 // Keys that leave a text field or send it.
 const LEAVES = /^(Enter|Tab|Escape|GoBack|BrowserBack)$/;
+// The name of a key, not the text it writes: "Enter", "F9", "ColorF3Blue".
+const NAMED = /^[A-Z][A-Za-z0-9]+$/;
 const MODIFIERS = /^(Shift|Control|Alt|AltGraph|Meta|OS|CapsLock|NumLock|Fn|Dead|Process)$/;
 
 /** Where a mouse, a pen or a finger was. */
@@ -59,7 +61,8 @@ export function recordInput(session: Session): void {
       const byKey = action === "click" && at.detail === 0 && e.isTrusted;
       if (target && target.typing === "key") {
         // Which key it was shows in the place too: only that one was pressed.
-        if (action === "click") type(target, 1, 0);
+        // A click a key made was counted with the key.
+        if (action === "click" && !byKey) type(target, 1, 0);
         return;
       }
       typing = undefined;
@@ -122,7 +125,8 @@ export function recordInput(session: Session): void {
       last = undefined;
       const target = describe("key", e);
       const action = keyAction(e);
-      const character = name.length === 1 && name !== " ";
+      // What is not the name of a key is text, also when it is longer than one letter (an emoji, a composed one).
+      const character = !!name && name !== " " && !NAMED.test(name);
       // AltGr is Ctrl+Alt on some systems, and Alt writes letters on others: those are text.
       const shortcut = e.metaKey || (e.ctrlKey && !e.altKey) || (e.altKey && !character);
       if (target && target.typing === "key") {
