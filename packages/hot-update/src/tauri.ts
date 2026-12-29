@@ -276,6 +276,7 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
       if (native.keep) await native.keep(release);
       // A few files at a time: fast on a phone's network, without hundreds of requests at once.
       const queue = release.files.slice();
+      let failure: unknown;
       const worker = async () => {
         for (let f = queue.shift(); f; f = queue.shift()) {
           let bytes: Uint8Array;
@@ -287,6 +288,8 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
           if (bytes.length !== f.size || (await crypto!.sha256(bytes)) !== f.sha256) {
             throw err("BAD_FILE", `${f.path} of ${version} does not match its SHA-256 in the signed manifest.`);
           }
+          // Another file failed meanwhile: this one is not kept.
+          if (failure) return;
           try {
             await native.stage(version, f.path, bytes);
           } catch (error) {
@@ -296,7 +299,10 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
           set({ state: "downloading", version, done, total });
         }
       };
-      await Promise.all([worker(), worker(), worker(), worker()]);
+      const run = () => worker().catch((error) => (failure = failure || error));
+      // Every one of them, also after a failure: a file written after the bundle is dropped would stay.
+      await Promise.all([run(), run(), run(), run()]);
+      if (failure) throw failure;
       try {
         await native.commit(version, release.entry);
       } catch (error) {

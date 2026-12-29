@@ -6,8 +6,9 @@
 //
 // The app data folder (the native plugin) comes first. IndexedDB keeps a bundle when that folder
 // cannot (the plugin is missing or fails, the disk is full), and is the store of an app without the
-// native piece. Where IndexedDB cannot be written (a packaged app on webOS 4: every write fails with
-// QuotaExceededError), localStorage takes its place, for bundles of at most 4 MB. A stored bundle runs in the page
+// native piece. Where IndexedDB has no room for a bundle (a packaged app on webOS 4: writes over some size,
+// which changes from run to run, fail with QuotaExceededError), localStorage takes its place, for bundles of
+// at most 4 MB. A stored bundle runs in the page
 // the built-in bundle opened: its files become `blob:` URLs rewritten at the links the CLI recorded
 // (as a mini app's do), and its entry page replaces the built-in one. The launch choice, the trial
 // and the rollbacks follow the native side's rules.
@@ -35,7 +36,7 @@ export interface AppIndexedDbOptions {
   /** The IndexedDB factory. Default: the page's `indexedDB`. */
   indexedDB?: IDBFactory;
   /**
-   * The storage that keeps bundles of at most 4 MB where IndexedDB cannot be written. Default: the
+   * The storage that keeps bundles of at most 4 MB where IndexedDB has no room for them. Default: the
    * page's `localStorage`; `null` for none (no bundle is then kept in such a page).
    */
   localStorage?: Storage | null;
@@ -65,6 +66,8 @@ interface Boot {
   pendingBuiltin: boolean;
   bad: string[];
   rolledBack: AppRollback | null;
+  /** It came from IndexedDB, which may still hold an old copy: localStorage is not left again. */
+  moved?: boolean;
 }
 
 interface Kept {
@@ -103,6 +106,8 @@ interface IndexedDbStore extends NativeBridge {
   keep(release: AppChannelRelease): Promise<void>;
   start(): Promise<never> | undefined;
   runVersion(version: string): Promise<never>;
+  /** Leaves IndexedDB for localStorage after a failed write of `release`; `false` when it cannot. */
+  leave(release: AppChannelRelease): Promise<boolean>;
 }
 
 const PAGE = "__jsStackHotUpdateApp";
@@ -123,7 +128,8 @@ const LOCAL_LIMIT = 4 * 1024 * 1024;
  * cannot be read, or when a bundle cannot be written there (the bytes, already verified, go to
  * IndexedDB, if the bundle was built to run from `blob:` URLs); IndexedDB stays in use while it
  * holds the bundle that runs or the next one. The same choice, trial and rollback rules apply.
- * Where IndexedDB cannot be written, localStorage is used in its place, for bundles of at most 4 MB.
+ * Where IndexedDB has no room for a bundle, or fails while one is written, localStorage is used in its
+ * place, for bundles of at most 4 MB.
  */
 export function appIndexedDb(options: AppIndexedDbOptions): NativeBridge {
   const idb = indexedDbStore(options);
@@ -150,21 +156,39 @@ export function appIndexedDb(options: AppIndexedDbOptions): NativeBridge {
     return ours;
   }
 
-  // Runs `work` on the store in use; a native failure while a bundle is stored moves it to IndexedDB.
+  // The next store after a failed write: IndexedDB after the native side, then localStorage.
+  async function next(release: AppChannelRelease): Promise<boolean> {
+    if (use === idb || !use) return idb.leave(release);
+    await use.discard(release.version).catch(() => undefined);
+    use = idb;
+    await idb.state(nativeVersion);
+    return true;
+  }
+
+  // Runs `work` on the store in use. When it fails while a bundle is stored, the bundle's files so far are
+  // written to the next store, and `work` is done there.
   async function write(work: (store: NativeBridge) => Promise<void>): Promise<void> {
-    if (use === idb || !use) return work(idb);
-    try {
-      await work(use);
-    } catch (error) {
-      if (!staging || !staging.release.blob) throw error;
-      const version = staging.release.version;
-      await use.discard(version).catch(() => undefined);
-      use = idb;
-      await idb.state(nativeVersion);
-      await idb.keep(staging.release);
-      for (const path in staging.files) await idb.stage(version, path, staging.files[path]);
-      await work(idb);
+    for (let again = false; ; again = true) {
+      try {
+        if (again) {
+          const { release, files } = staging!;
+          await idb.keep(release);
+          for (const path in files) await idb.stage(release.version, path, files[path]);
+        }
+        return await work(store());
+      } catch (error) {
+        if (!staging || !staging.release.blob || !(await next(staging.release))) throw error;
+      }
     }
+  }
+
+  // One write after another, though files are downloaded side by side: two that fail together must not
+  // both change the store.
+  let queue: Promise<unknown> = Promise.resolve();
+  function inTurn(work: (store: NativeBridge) => Promise<void>): Promise<void> {
+    const done = queue.then(() => write(work));
+    queue = done.catch(() => undefined);
+    return done;
   }
 
   const store = () => use || idb;
@@ -176,10 +200,10 @@ export function appIndexedDb(options: AppIndexedDbOptions): NativeBridge {
     },
     async stage(version, path, bytes) {
       if (staging && staging.release.blob) staging.files[path] = bytes;
-      await write((s) => s.stage(version, path, bytes));
+      await inTurn((s) => s.stage(version, path, bytes));
     },
     async commit(version, entry) {
-      await write((s) => s.commit(version, entry));
+      await inTurn((s) => s.commit(version, entry));
       staging = undefined;
     },
     async discard(version) {
@@ -276,7 +300,7 @@ function localDisk(area: Storage | undefined, name: string, fail: Fail): Disk {
     try {
       if (area) area.setItem(key, text);
     } catch (error) {
-      throw fail("localStorage, used where IndexedDB cannot be written, has no room left.", error);
+      throw fail("localStorage, used where IndexedDB has no room, is full.", error);
     }
   };
   const paths = (version: string) => {
@@ -356,30 +380,29 @@ function pageStorage(): Storage | undefined {
   }
 }
 
+/** The bytes of a bundle's files. */
+const sizeOf = (release: AppChannelRelease) => release.files.reduce((n, f) => n + f.size, 0);
+
 /**
- * IndexedDB, or localStorage where IndexedDB cannot be written: a packaged app on webOS 4 (Chrome 53,
- * a `file:` page) opens the database and reads it, but every write fails with QuotaExceededError, one
- * byte too. So a write is tried. localStorage stays in use while it holds the bundle that runs, the
- * next one, or one that failed to start here.
+ * Whether IndexedDB takes a write of `size` bytes (4 MB at most: past that there is no other store). A
+ * packaged app on webOS 4 may take 100 KB and refuse 200, or refuse one byte, and that changes from
+ * run to run: only a write as large as the bundle tells.
  */
-async function pickDisk(options: AppIndexedDbOptions, fail: Fail): Promise<Disk> {
-  const name = options.name || "js-stack-hot-update-app";
-  const area = options.localStorage === undefined ? pageStorage() : options.localStorage || undefined;
-  const local = localDisk(area, name, fail);
-  const boot = await local.get<Boot>(BOOT, BOOT);
-  if (boot && (boot.active || boot.pending || boot.bad.length)) return local;
-  const idb = idbDisk(options, name, fail);
-  try {
-    await idb.put(BOOT, PROBE, 1);
-    return idb;
-  } catch {
-    // Not writable: localStorage, if that is.
+async function takes(idb: Disk, size: number): Promise<boolean> {
+  const bytes = new Uint8Array(Math.min(size, LOCAL_LIMIT));
+  // Not zeros, which the database would store compressed.
+  for (let i = 0, x = 1; i < bytes.length; i++) {
+    x = (Math.imul(x, 1103515245) + 12345) & 0x7fffffff;
+    bytes[i] = x >> 16;
   }
   try {
-    await local.put(BOOT, PROBE, 1);
-    return local;
+    await idb.put(BOOT, PROBE, bytes);
+    return true;
   } catch {
-    return localDisk(undefined, name, fail);
+    return false;
+  } finally {
+    // Its room is given back.
+    await idb.put(BOOT, PROBE, 1).catch(() => undefined);
   }
 }
 
@@ -390,17 +413,94 @@ function indexedDbStore(options: AppIndexedDbOptions): IndexedDbStore {
   const global = globalThis as unknown as Record<string, PageRun | undefined>;
   const page = (global[PAGE] = global[PAGE] || { running: null });
   const reload = options.reload || (() => location.reload());
-  let picked: Promise<Disk> | undefined;
+  let home: Promise<Disk> | undefined;
   // The active bundle of the last state read.
   let active: string | null = null;
 
   const fail: Fail = (message, cause) =>
     new HotUpdateError("STORE_FAILED", `App "${options.app}": ${message}`, options.app, cause);
-  const disk = () => picked || (picked = pickDisk(options, fail));
+  const name = options.name || "js-stack-hot-update-app";
+  const area = options.localStorage === undefined ? pageStorage() : options.localStorage || undefined;
+  const local = localDisk(area, name, fail);
+  const idb = idbDisk(options, name, fail);
+  const disk = () => home || (home = pick());
+
+  /**
+   * IndexedDB, or localStorage where IndexedDB takes no write at all. localStorage stays in use while it
+   * holds the bundle that runs, the next one, or one that failed to start here, and once a bundle had to
+   * leave IndexedDB for it.
+   */
+  async function pick(): Promise<Disk> {
+    const boot = await local.get<Boot>(BOOT, BOOT);
+    if (boot && (boot.moved || boot.active || boot.pending || boot.bad.length)) return local;
+    try {
+      await idb.put(BOOT, PROBE, 1);
+      return idb;
+    } catch {
+      // Not writable now, though a launch before may have kept a bundle there: it goes on from localStorage.
+    }
+    const old = await idb.get<Boot>(BOOT, BOOT).catch(() => undefined);
+    if (old && (old.active || old.pending || old.bad.length))
+      if ((await toLocal(old, [old.active, old.pending])) || (await toLocal(old, [old.active]))) return local;
+    try {
+      await local.put(BOOT, PROBE, 1);
+      return local;
+    } catch {
+      return localDisk(undefined, name, fail);
+    }
+  }
+
+  /**
+   * Copies the launch record and these bundles from IndexedDB to localStorage, then empties IndexedDB. With
+   * no room for all of it, changes nothing and gives `false`.
+   */
+  async function toLocal(boot: Boot, versions: (string | null)[]): Promise<boolean> {
+    if (!local.limit) return false;
+    const copied: string[] = [];
+    try {
+      // What an earlier use left there.
+      for (const k of await local.releases()) await local.drop(k.release.version);
+      for (const version of versions) {
+        const k = version ? await idb.get<Kept>(RELEASES, version) : undefined;
+        if (!version || !k || !k.complete) continue;
+        copied.push(version);
+        if (sizeOf(k.release) > local.limit) throw fail(`${version} is too large for localStorage.`);
+        const files = await idb.files(version);
+        await local.put(RELEASES, version, { release: k.release, complete: false });
+        for (const path in files) await local.putFile(version, path, files[path]);
+        await local.put(RELEASES, version, k);
+      }
+      await local.put(BOOT, BOOT, { ...boot, moved: true });
+    } catch {
+      for (const version of copied) await local.drop(version);
+      return false;
+    }
+    try {
+      // The files first: a delete may work where even a small write is refused.
+      for (const k of await idb.releases()) await idb.drop(k.release.version);
+      await idb.put(BOOT, BOOT, fresh(native()));
+    } catch {
+      // Not even that: `moved` keeps the old copy from being used again.
+    }
+    return true;
+  }
+
+  // From IndexedDB to localStorage, for the rest of this page and after it.
+  async function leaveIdb(boot: Boot, versions: (string | null)[]): Promise<boolean> {
+    if ((await disk()) !== idb || !(await toLocal(boot, versions))) return false;
+    home = Promise.resolve(local);
+    return true;
+  }
 
   const native = () => page.native || options.version;
   const readBoot = async (): Promise<Boot> => (await (await disk()).get<Boot>(BOOT, BOOT)) || fresh(native());
-  const saveBoot = async (boot: Boot) => (await disk()).put(BOOT, BOOT, boot);
+  async function saveBoot(boot: Boot): Promise<void> {
+    try {
+      await (await disk()).put(BOOT, BOOT, boot);
+    } catch (error) {
+      if (!(await leaveIdb(boot, [boot.active, boot.pending]))) throw error;
+    }
+  }
   const kept = async (version: string) => (await disk()).get<Kept>(RELEASES, version);
   const drop = async (version: string) => (await disk()).drop(version);
 
@@ -429,6 +529,8 @@ function indexedDbStore(options: AppIndexedDbOptions): IndexedDbStore {
     if (readyTimeout <= 0) return;
     if (page.timer) clearTimeout(page.timer);
     page.timer = setTimeout(async () => {
+      // The bundle that runs has a store of its own in this page, which may have left IndexedDB.
+      home = undefined;
       const boot = await readBoot();
       if (!boot.trial || boot.active !== version) return;
       const has = await complete();
@@ -470,22 +572,30 @@ function indexedDbStore(options: AppIndexedDbOptions): IndexedDbStore {
         for (const link of Array.isArray(f.links) ? f.links : f.links === undefined ? [] : [null])
           if (!link || ((link[0] === "s" || link[0] === "d" || link[0] === "c") && !paths[link[3]]))
             throw fail(`${f.path} of ${release.version} has a link outside the bundle.`);
-      const d = await disk();
-      if (d.limit !== undefined) {
-        const size = release.files.reduce((n, f) => n + f.size, 0);
-        if (size > d.limit)
-          throw fail(
-            d.limit
-              ? `${release.version} has ${size} bytes: IndexedDB cannot be written in this page, and localStorage ` +
-                  `keeps a bundle of at most ${d.limit} bytes.`
-              : `${release.version} cannot be kept: this page can write neither IndexedDB nor localStorage.`,
-          );
-        // Room for two bundles only: the one that runs and this one.
-        const boot = await readBoot();
-        for (const k of await d.releases()) if (k.release.version !== boot.active) await d.drop(k.release.version);
+      const size = sizeOf(release);
+      const boot = await readBoot();
+      let d = await disk();
+      if (d === idb && !(await takes(idb, size))) {
+        if (size <= local.limit! && !(await leaveIdb(boot, [boot.active])))
+          throw fail(`there is no room for ${release.version}, in IndexedDB nor in localStorage.`);
+        d = local;
       }
+      if (d.limit !== undefined && size > d.limit)
+        throw fail(
+          d.limit
+            ? `${release.version} has ${size} bytes: IndexedDB has no room for it in this page, and localStorage ` +
+                `keeps a bundle of at most ${d.limit} bytes.`
+            : `${release.version} cannot be kept: this page can write neither IndexedDB nor localStorage.`,
+        );
+      // What a download cut short left; in localStorage, with room for two bundles only (the one that runs
+      // and this one), the others too.
+      for (const k of await d.releases())
+        if (k.release.version !== boot.active && (d.limit !== undefined || !k.complete))
+          await d.drop(k.release.version);
       await d.put(RELEASES, release.version, { release, complete: false });
     },
+    leave: async (release) =>
+      sizeOf(release) <= local.limit! && readBoot().then((boot) => leaveIdb(boot, [boot.active])),
     async stage(version, path, bytes) {
       await (await disk()).putFile(version, path, bytes);
     },

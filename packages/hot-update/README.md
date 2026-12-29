@@ -47,7 +47,7 @@ Each optional part is its own subpath, so an app pays only for what it imports:
 | `@js-stack/hot-update`               | the shell (host)                                  | about 6.4 KB on top of the `@js-stack/micro` host |
 | `@js-stack/hot-update/js-crypto`     | engines or pages without `crypto.subtle`          | about 2.1 KB more                                 |
 | `@js-stack/hot-update/tauri`         | a desktop or phone app's whole web bundle         | about 4.3 KB, alone (no micro host)               |
-| `@js-stack/hot-update/app-indexeddb` | IndexedDB when the app data folder cannot be used | about 4.3 KB more                                 |
+| `@js-stack/hot-update/app-indexeddb` | IndexedDB when the app data folder cannot be used | about 4.8 KB more                                 |
 | `@js-stack/hot-update/node`          | release scripts and the `hot-update` CLI (Node)   | not shipped to the browser                        |
 
 `pnpm size` in this repository measures the numbers above.
@@ -562,16 +562,20 @@ const updates = createAppUpdate({
   store for that launch), or when a bundle's files or commit fail there (the bytes, already
   verified, are written to IndexedDB instead). It stays in use while it holds the bundle that runs
   or the next one; the native side is tried again once it holds neither.
-- **Where IndexedDB cannot be written, localStorage takes its place.** In a packaged app on webOS 4
-  (seen on an LG 55UM7300PTA, webOS 4.10, Chrome 53, a `file:` page) IndexedDB opens and reads, but
-  every write fails with `QuotaExceededError`, one byte too. The store tries a write at launch and, when
-  it fails (or the page has no IndexedDB), keeps the bundle in localStorage, with no setting. **A bundle
-  may then have at most 4 MB of files** (4,194,304 bytes, as they are, not compressed): a larger one is
-  refused before it is downloaded (`STORE_FAILED`), and the app stays on the bundle it has. A browser
-  gives a page 10 MB of localStorage; the running bundle and the next one are there together and take up
-  to 9 MB of it, so keep what the app itself stores there under 1 MB. Only those two are kept: when a
-  new bundle is downloaded the others are deleted, so one that then fails on trial may go back to the
-  built-in bundle instead of the one before. With no room there either, the app starts and no bundle is kept.
+- **Where IndexedDB has no room for a bundle, localStorage takes its place.** In a packaged app on webOS 4
+  (seen on an LG 55UM7300PTA, webOS 4.10, Chrome 53, a `file:` page) IndexedDB opens and reads, but a write
+  over some size fails with `QuotaExceededError`, and that size changes from run to run: 200 KB refused
+  and 100 KB taken in one, one byte refused in another. So before a bundle is downloaded the store tries a
+  write as large as the bundle (4 MB at most), and when that one or any later write fails (or the page has no
+  IndexedDB) it goes on in localStorage, with no setting. The bundle that runs moves there too: it stays the
+  current one, and the one a failed update goes back to. **A bundle may then have at most 4 MB of files**
+  (4,194,304 bytes, as they are, not compressed): a larger one is refused before it is downloaded
+  (`STORE_FAILED`), and the app stays on the bundle it has. A browser gives a page 10 MB of localStorage; the
+  running bundle and the next one are there together and take up to 9 MB of it, so keep what the app itself
+  stores there under 1 MB. Only those two are kept: when a new bundle is downloaded the others are
+  deleted. With no room there either, the app starts and no bundle is kept.
+- **Give each app its own `name` on webOS 4:** packaged apps share one IndexedDB area there, so two apps with
+  the same database name would read each other's bundles.
 - **How a stored bundle runs:** the native side cannot serve it, so the built-in bundle's page
   opens first and `boot()` puts the stored one in its place: every file of the bundle becomes a
   `blob:` URL, rewritten at the links the CLI recorded (as a mini app's chunks are), and its entry
@@ -590,20 +594,20 @@ const updates = createAppUpdate({
   bundle all work as on the native side (the page's own timer does what the native watchdog does).
 - **CSP:** an app with a Content-Security-Policy needs `blob:` in `script-src`, and in `style-src`
   and `img-src` (or `default-src`) for the bundle's CSS and pictures; nothing more.
-- **Size:** about 4.3 KB gzipped on top of `./tauri`, with the loader; an app that does not import
+- **Size:** about 4.8 KB gzipped on top of `./tauri`, with the loader; an app that does not import
   it pays 0 bytes (the two optional hooks of `NativeBridge` it uses cost under 30 bytes).
 
-| Option         | Default                     | What                                                                              |
-| -------------- | --------------------------- | --------------------------------------------------------------------------------- |
-| `app`          | (required)                  | The app id the bundles are signed for.                                            |
-| `version`      | (required)                  | The built-in bundle's version (the native one is used when it answers).           |
-| `native`       | `tauriBridge()`             | The native side tried first; `null` for IndexedDB only.                           |
-| `readyTimeout` | `15000`                     | Milliseconds a new bundle has to call `markReady()`.                              |
-| `maxStarts`    | `2`                         | Launches without `markReady()` before a rollback.                                 |
-| `name`         | `"js-stack-hot-update-app"` | The database name, and the start of the localStorage keys.                        |
-| `indexedDB`    | the page's                  | The IndexedDB factory (tests pass `fake-indexeddb`).                              |
-| `localStorage` | the page's                  | Keeps bundles of at most 4 MB where IndexedDB cannot be written; `null` for none. |
-| `reload`       | `location.reload()`         | Reloads the page after a rollback.                                                |
+| Option         | Default                     | What                                                                                 |
+| -------------- | --------------------------- | ------------------------------------------------------------------------------------ |
+| `app`          | (required)                  | The app id the bundles are signed for.                                               |
+| `version`      | (required)                  | The built-in bundle's version (the native one is used when it answers).              |
+| `native`       | `tauriBridge()`             | The native side tried first; `null` for IndexedDB only.                              |
+| `readyTimeout` | `15000`                     | Milliseconds a new bundle has to call `markReady()`.                                 |
+| `maxStarts`    | `2`                         | Launches without `markReady()` before a rollback.                                    |
+| `name`         | `"js-stack-hot-update-app"` | The database name, and the start of the localStorage keys.                           |
+| `indexedDB`    | the page's                  | The IndexedDB factory (tests pass `fake-indexeddb`).                                 |
+| `localStorage` | the page's                  | Keeps bundles of at most 4 MB where IndexedDB has no room for them; `null` for none. |
+| `reload`       | `location.reload()`         | Reloads the page after a rollback.                                                   |
 
 ## Storage
 
@@ -684,9 +688,9 @@ The target is Chromium 68 and newer, like `@js-stack/micro`:
 - `blob:` module scripts, `import()` of a `blob:` URL, IndexedDB `getAllKeys`, `TextDecoder` and
   WebCrypto ECDSA are in Chromium 68. The signature check of `jsCrypto` needs `BigInt` (Chromium 67).
 - `./tauri` and `./app-indexeddb` also work in an app built down to Chrome 53 (webOS 4): localStorage in
-  place of an IndexedDB that cannot be written, and `crypto.subtle` with no `BigInt`.
+  place of an IndexedDB with no room for a bundle, and `crypto.subtle` with no `BigInt`.
 
-What is tested in this repository's CI: unit tests (Vitest, fake IndexedDB, one whose writes all fail,
+What is tested in this repository's CI: unit tests (Vitest, fake IndexedDB, one that refuses writes over a size,
 an engine without `BigInt`) for manifest
 verification, signatures (WebCrypto and the JavaScript fallback against Node's signatures),
 version selection, rollout, rollback, compat refusal, the CLI and the link rewriting; and the

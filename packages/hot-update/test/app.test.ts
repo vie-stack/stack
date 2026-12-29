@@ -347,6 +347,23 @@ describe("createAppUpdate", () => {
     expect(reloads).toBe(0);
   });
 
+  it("drops a bundle with a changed file only once the files on their way are in: none is left", async () => {
+    const t = await setup();
+    const read = async (url: string) => {
+      const bytes = await t.read(url);
+      if (url.endsWith(".js")) bytes[0] ^= 1;
+      else if (url.includes("/files/")) await new Promise((r) => setTimeout(r, 40));
+      return bytes;
+    };
+    const updates = createAppUpdate({ ...common(t), read, reload: () => undefined });
+    await updates.boot();
+    expect(updates.status()).toMatchObject({ state: "error", error: { code: "BAD_FILE" } });
+    await new Promise((r) => setTimeout(r, 80));
+    expect(t.fetched.filter((u) => u.includes("/files/"))).toHaveLength(2);
+    expect(t.native.calls).toEqual(["discard 1.2.0"]);
+    expect(t.native.staged).toEqual({});
+  });
+
   it("does not take a bundle that needs a newer native app", async () => {
     const t = await setup({ minShell: "2.0.0" });
     const updates = createAppUpdate({ ...common(t), reload: () => undefined });

@@ -106,15 +106,21 @@ become `blob:` URLs (`createModules` of `src/loader.ts`), the entry page's `src`
 rewritten (`rewriteHtml`) and it replaces the document. `launch` and `rollBack` in
 `src/app-indexeddb.ts` mirror the crate's choice: change both together. The page-wide state is
 `globalThis.__jsStackHotUpdateApp` (the choice is made once per page, also when the stored bundle
-then boots in it). The store's records and files go through a `Disk`, picked once per store
-(`pickDisk`): `idbDisk`, or `localDisk` (localStorage; files as text of 15 bits a character, `pack`) when a
-probe write to IndexedDB fails, as every one does in a packaged app on webOS 4. localStorage stays in
-use while it holds an active, pending or bad bundle. It takes bundles of at most `LOCAL_LIMIT` (4 MB of
-files), checked in `keep` before the download, and holds two at a time. With nothing writable it has no
-area and the limit 0: the app starts and keeps nothing. Apps with a CSP need `blob:` in `script-src`, `style-src` and `img-src`.
+then boots in it). The store's records and files go through a `Disk`: `idbDisk`, or
+`localDisk` (localStorage; files as text of 15 bits a character, `pack`). A packaged app on webOS 4 refuses
+IndexedDB writes over a size that changes from run to run, so no single check is enough: `pick` tries one byte
+at launch, `keep` a write as large as the bundle (`takes`) before the download, and any write that fails
+later (a file, the complete record, `boot`) goes to localStorage too (`leave`, `leaveIdb`, `toLocal`). `toLocal`
+copies the launch record and the running bundle first, then empties IndexedDB: the app never loses its
+current version, and `moved` in the record keeps it there. `appIndexedDb` holds the bundle's verified bytes until
+its commit, to write them again in the next store, and writes one file at a time (`inTurn`): two failures
+side by side must not both change the store. localStorage takes bundles of at most `LOCAL_LIMIT` (4 MB of files), two
+at a time. With nothing writable it has no area and the limit 0: the app starts and keeps nothing.
+`download` in `src/tauri.ts` waits for all its workers before `discard`: a file written after it would stay.
+On a real webOS 4 TV packaged apps share one IndexedDB area: delete only the databases of your own app's name. Apps with a CSP need `blob:` in `script-src`, `style-src` and `img-src`.
 
 Tests: `packages/hot-update/test/app.test.ts` (a fake native side and CDN), `test/app-indexeddb.test.ts`
-(`fake-indexeddb`, `readOnlyIdb()` whose writes all fail, a `fakeStorage()` with a quota, a fake `ModuleEnv`; each launch is a new page: delete the page-wide state); the Rust choice has
+(`fake-indexeddb`, `limitedIdb(takes)` which refuses the writes `takes` says no to, a `fakeStorage()` with a quota, a fake `ModuleEnv`; each launch is a new page: delete the page-wide state); the Rust choice has
 unit tests (`cargo test` in `packages/hot-update/tauri`, about 1 GB of output: point
 `CARGO_TARGET_DIR` at a temp folder and delete it).
 
