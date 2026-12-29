@@ -293,8 +293,12 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
 
   async function loadBuiltin(): Promise<Prepared> {
     const text = await readBuiltinText();
-    // The built-in copy comes with the store package: without crypto it is used unchecked.
-    const release = crypto ? await verify(text) : (JSON.parse(JSON.parse(text).payload) as ChannelRelease);
+    // The built-in copy comes with the store package: without crypto (none, or one this engine cannot
+    // run) its signature is not checked, and it runs. A downloaded version never runs so.
+    const release = await verify(text).catch((error) => {
+      if (error.code !== "NO_CRYPTO") throw error;
+      return JSON.parse(JSON.parse(text).payload) as ChannelRelease;
+    });
     const files: Record<string, Uint8Array> = {};
     await Promise.all(
       release.files.map(async (f) => {

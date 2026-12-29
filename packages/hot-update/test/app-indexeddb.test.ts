@@ -31,7 +31,10 @@ const running = () =>
     .running;
 
 /** A built app with an entry page, a module that imports another and a style sheet with a picture. */
-function release(version: string, options: { broken?: boolean; lazyCss?: boolean } = {}) {
+function release(
+  version: string,
+  options: { broken?: boolean; lazyCss?: boolean; files?: Record<string, Uint8Array> } = {},
+) {
   const dist = tempDir();
   const out = tempDir();
   writeTree(dist, {
@@ -45,6 +48,7 @@ function release(version: string, options: { broken?: boolean; lazyCss?: boolean
     "assets/style.css": `body { background: url(./bg.png) }`,
     "assets/bg.png": new Uint8Array([1, 2, 3]),
     "logo.png": new Uint8Array([4, 5]),
+    ...options.files,
   });
   const built = buildAppRelease({
     dir: dist,
@@ -117,9 +121,65 @@ function memoryStorage() {
   return { getItem: (k: string) => (k in map ? map[k] : null), setItem: (k: string, v: string) => void (map[k] = v) };
 }
 
-/** One launch of the app: a new page with the same IndexedDB and storage. */
-function launcher(r: ReturnType<typeof release>, native: NativeBridge | null, extra: { readyTimeout?: number } = {}) {
+/**
+ * The IndexedDB of a packaged app on webOS 4 (Chrome 53, a `file:` page): it opens and reads, and every
+ * write, of one byte too, fails with QuotaExceededError.
+ */
+function readOnlyIdb(): IDBFactory {
   const idb = new IDBFactory();
+  const open = idb.open.bind(idb);
+  idb.open = (name, version) => {
+    const req = open(name, version);
+    req.addEventListener("success", () => {
+      const db = req.result;
+      const transaction = db.transaction.bind(db);
+      db.transaction = (stores, mode) => {
+        const t = transaction(stores, mode);
+        if (mode !== "readwrite") return t;
+        const quota = new DOMException("Encountered full disk while committing.", "QuotaExceededError");
+        Object.defineProperty(t, "error", { value: quota });
+        queueMicrotask(() => t.abort());
+        return t;
+      };
+    });
+    return req;
+  };
+  return idb;
+}
+
+/** A browser's localStorage: `quota` bytes, 2 for each character of a key or a value. */
+function fakeStorage(quota = 10 * 1024 * 1024) {
+  const map = new Map<string, string>();
+  const used = () => {
+    let n = 0;
+    map.forEach((v, k) => (n += 2 * (k.length + v.length)));
+    return n;
+  };
+  const storage: Storage = {
+    get length() {
+      return map.size;
+    },
+    key: (i) => Array.from(map.keys())[i] ?? null,
+    getItem: (k) => map.get(k) ?? null,
+    setItem(k, v) {
+      const had = map.get(k);
+      if (used() - (had === undefined ? 0 : 2 * (k.length + had.length)) + 2 * (k.length + v.length) > quota)
+        throw new DOMException("exceeded the quota", "QuotaExceededError");
+      map.set(k, v);
+    },
+    removeItem: (k) => void map.delete(k),
+    clear: () => map.clear(),
+  };
+  return { storage, map, used };
+}
+
+/** One launch of the app: a new page with the same IndexedDB and storage. */
+function launcher(
+  r: ReturnType<typeof release>,
+  native: NativeBridge | null,
+  extra: { readyTimeout?: number; idb?: IDBFactory; localStorage?: Storage | null } = {},
+) {
+  const idb = extra.idb || new IDBFactory();
   const storage = memoryStorage();
   const shown: string[] = [];
   let reloads = 0;
@@ -131,6 +191,7 @@ function launcher(r: ReturnType<typeof release>, native: NativeBridge | null, ex
       app: APP,
       version: "1.0.0",
       indexedDB: idb,
+      localStorage: extra.localStorage,
       env: fake.env,
       base: "https://app.test/",
       show: (html: string) => void shown.push(html),
@@ -158,7 +219,11 @@ function launcher(r: ReturnType<typeof release>, native: NativeBridge | null, ex
   return { open, shown, reloads: () => reloads, made: () => fake.made };
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 30));
+/** Lets the page's work go on: 30 ms, and turns enough for its IndexedDB calls on a busy machine too. */
+const settle = async () => {
+  await new Promise((r) => setTimeout(r, 30));
+  for (let i = 0; i < 500; i++) await new Promise((r) => setImmediate(r));
+};
 
 describe("app bundles that can run from IndexedDB", () => {
   it("records the links of the bundle's JavaScript and CSS, and says when one cannot be resolved", async () => {
@@ -335,5 +400,174 @@ describe("createAppUpdate with the IndexedDB fallback", () => {
     await first.updates.boot();
     expect(first.updates.status()).toMatchObject({ state: "error", error: { code: "STORE_FAILED" } });
     expect((await first.idbOnly()).stored).toEqual([]);
+  });
+});
+
+describe("where IndexedDB cannot be written (a packaged app on webOS 4)", () => {
+  /** Launches the app once and lets it settle; what boot() gave, when it did. */
+  async function start(app: ReturnType<typeof launcher>, read?: ReturnType<typeof release>["read"]) {
+    const page = app.open(read);
+    let launch: unknown;
+    void page.updates.boot().then((l) => (launch = l));
+    await settle();
+    return { ...page, launch };
+  }
+
+  it("the fake fails as the TV does: reads work, a write of one byte does not", async () => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const req = readOnlyIdb().open("x", 1);
+      req.onupgradeneeded = () => void req.result.createObjectStore("s");
+      req.onsuccess = () => resolve(req.result);
+    });
+    const read = db.transaction("s", "readonly");
+    const get = read.objectStore("s").get("k");
+    await new Promise((resolve) => (read.oncomplete = resolve));
+    expect(get.result).toBeUndefined();
+    const write = db.transaction("s", "readwrite");
+    write.objectStore("s").put(1, "k");
+    await new Promise((resolve) => (write.onabort = resolve));
+    expect(write.error!.name).toBe("QuotaExceededError");
+  });
+
+  it("keeps the bundle in localStorage and runs it from there, byte for byte", async () => {
+    // Every length around the 15 bits a character holds, and one longer than a piece of text.
+    const files: Record<string, Uint8Array> = {};
+    for (let n = 0; n <= 16; n++) files[`bin/${n}.bin`] = new Uint8Array(n).fill(255);
+    files["bin/large.bin"] = Uint8Array.from({ length: 70_001 }, (_, i) => (i * 31 + (i >> 8)) & 255);
+    const r = release("1.1.0", { files });
+    const { storage, map } = fakeStorage();
+    const app = launcher(r, null, { idb: readOnlyIdb(), localStorage: storage });
+    const first = await start(app);
+    expect(first.updates.status()).toEqual({ state: "applying", version: "1.1.0" });
+    expect(app.reloads()).toBe(1);
+
+    const stored = r.built.release.files.map((f) => f.path);
+    const made: Record<string, Uint8Array> = {};
+    const second = app.open();
+    // The bytes each blob: URL is made of, for the files that are not rewritten.
+    newPage();
+    const env = fakeEnv().env;
+    const store = appIndexedDb({
+      app: APP,
+      version: "1.0.0",
+      native: null,
+      indexedDB: readOnlyIdb(),
+      localStorage: storage,
+      base: "https://app.test/",
+      show: () => undefined,
+      env: {
+        ...env,
+        createUrl(data, type) {
+          const url = env.createUrl(data, type);
+          if (typeof data !== "string") made[url] = data;
+          return url;
+        },
+      },
+    });
+    expect(await store.state()).toMatchObject({ active: "1.1.0", trial: true, stored: ["1.1.0"] });
+    void store.run!();
+    await settle();
+    expect(running()).toBe("1.1.0");
+    const bytes = Object.values(made).map((b) => Buffer.from(b).toString("hex"));
+    for (const path in files) expect(bytes, path).toContain(Buffer.from(files[path]).toString("hex"));
+    expect(stored.every((path) => map.has(`js-stack-hot-update-app:files:1.1.0\n${path}`))).toBe(true);
+    // markReady ends the trial, as in IndexedDB.
+    await second.inside("1.1.0").state();
+    await second.inside("1.1.0").ready();
+    expect((await second.idbOnly()).trial).toBe(false);
+  });
+
+  it("rolls back a bundle that never calls markReady, and does not take it again", async () => {
+    const r = release("1.1.0");
+    const { storage } = fakeStorage();
+    const app = launcher(r, null, { idb: readOnlyIdb(), localStorage: storage, readyTimeout: 20 });
+    await start(app);
+    await start(app);
+    await new Promise((res) => setTimeout(res, 60));
+    expect(app.reloads()).toBe(2);
+    const third = await start(app);
+    expect(third.launch).toMatchObject({
+      version: "1.0.0",
+      source: "builtin",
+      rolledBack: { from: "1.1.0", to: null, reason: "not-ready" },
+    });
+    expect(third.updates.status()).toEqual({ state: "rejected", version: "1.1.0" });
+  });
+
+  it("holds the running bundle and the next one at the 4 MB limit, and drops what is left of others", async () => {
+    // Files that make each bundle just under the limit.
+    const big = (seed: number) => ({ "big.bin": new Uint8Array(4 * 1024 * 1024 - 2000).fill(seed) });
+    const one = release("1.1.0", { files: big(1) });
+    const { storage, map, used } = fakeStorage();
+    const app = launcher(one, null, { idb: readOnlyIdb(), localStorage: storage });
+    const settled = async (page: { updates: { status(): { state: string } } }) => {
+      for (let i = 0; i < 100 && page.updates.status().state !== "applying"; i++) await settle();
+      expect(page.updates.status().state).toBe("applying");
+    };
+    await settled(await start(app));
+    // A download the page's end cut short: a bundle never completed.
+    map.set("js-stack-hot-update-app:releases:1.1.5", JSON.stringify({ release: { version: "1.1.5" } }));
+    map.set("js-stack-hot-update-app:files:1.1.5\na.js", "1:x");
+    const two = release("1.2.0", { files: big(2) });
+    const next = app.open(two.read);
+    await next.store.state();
+    await next.store.ready();
+    void next.updates.check();
+    for (let i = 0; i < 100 && next.updates.status().state !== "ready"; i++) await settle();
+    expect(next.updates.status()).toEqual({ state: "ready", version: "1.2.0" });
+    expect((await next.idbOnly()).stored.sort()).toEqual(["1.1.0", "1.2.0"]);
+    expect(Array.from(map.keys()).filter((k) => k.indexOf("1.1.5") >= 0)).toEqual([]);
+    // Over 1 MB of the 10 is left to the app.
+    expect(10 * 1024 * 1024 - used()).toBeGreaterThan(1024 * 1024);
+  });
+
+  it("refuses a bundle over the limit before it downloads it, and the app starts", async () => {
+    const r = release("1.1.0", { files: { "big.bin": new Uint8Array(4 * 1024 * 1024) } });
+    const { storage } = fakeStorage();
+    const reads: string[] = [];
+    const app = launcher(r, null, { idb: readOnlyIdb(), localStorage: storage });
+    const page = await start(app, (url) => {
+      reads.push(url);
+      return r.read(url);
+    });
+    expect(page.launch).toMatchObject({ version: "1.0.0", source: "builtin" });
+    expect(page.updates.status()).toMatchObject({
+      state: "error",
+      error: { code: "STORE_FAILED", message: expect.stringMatching(/localStorage keeps a bundle of at most 4194304/) },
+    });
+    expect(reads).toEqual(["https://cdn.test/updates/production.json"]);
+  });
+
+  it("when the app filled localStorage: the bundle is dropped, and the app starts", async () => {
+    const r = release("1.1.0", { files: { "big.bin": new Uint8Array(100_000) } });
+    const { storage, map } = fakeStorage(50_000);
+    const app = launcher(r, null, { idb: readOnlyIdb(), localStorage: storage });
+    const page = app.open();
+    expect(await page.updates.boot()).toMatchObject({ version: "1.0.0", source: "builtin" });
+    expect(page.updates.status()).toMatchObject({ state: "error", error: { code: "STORE_FAILED" } });
+    expect(Array.from(map.keys()).filter((k) => k.indexOf("1.1.0") >= 0)).toEqual([]);
+  });
+
+  it.each([
+    ["none", null],
+    ["a full one", fakeStorage(0).storage],
+  ])("with no localStorage to write either (%s): the app starts and keeps no bundle", async (_name, localStorage) => {
+    const app = launcher(release("1.1.0"), null, { idb: readOnlyIdb(), localStorage });
+    const page = await start(app);
+    expect(page.launch).toMatchObject({ version: "1.0.0", source: "builtin" });
+    expect(page.updates.status()).toMatchObject({
+      state: "error",
+      error: { code: "STORE_FAILED", message: expect.stringMatching(/neither IndexedDB nor localStorage/) },
+    });
+    expect(app.reloads()).toBe(0);
+  });
+
+  it("uses IndexedDB, and leaves localStorage alone, where it can be written", async () => {
+    const { storage, map } = fakeStorage();
+    const app = launcher(release("1.1.0"), null, { localStorage: storage });
+    await start(app);
+    await start(app);
+    expect(running()).toBe("1.1.0");
+    expect(map.size).toBe(0);
   });
 });

@@ -22,7 +22,7 @@ CLI, the release format or a limit updates its pages too (the `stack-docs` skill
 | `packages/hot-update/src/loader.ts`       | `rewrite`, `loadOrder`, `createModules`: `blob:` URLs from verified bytes; the run-time registry.                                                                   |
 | `packages/hot-update/src/store.ts`        | `indexedDbStore`: `state`, `releases`, `files` (by SHA-256).                                                                                                        |
 | `packages/hot-update/src/crypto.ts`       | `HotCrypto`, `webCrypto`, base64url and hex helpers.                                                                                                                |
-| `packages/hot-update/src/js-crypto.ts`    | `./js-crypto`: SHA-256 and P-256 verification with `BigInt`.                                                                                                        |
+| `packages/hot-update/src/js-crypto.ts`    | `./js-crypto`: SHA-256 and P-256 verification with `BigInt` (made at the first check, never at import).                                                             |
 | `packages/hot-update/src/node/links.ts`   | `findLinks`: acorn parse of JS, `url()` of CSS, specifier resolution.                                                                                               |
 | `packages/hot-update/src/node/release.ts` | `buildRelease`, `publishChannel`, `signPayload`, keys, `contentSecurityPolicy`.                                                                                     |
 | `packages/hot-update/src/node/cli.ts`     | `main`: the CLI commands; `bin/hot-update.js` calls it.                                                                                                             |
@@ -57,7 +57,10 @@ Rules when changing it:
 - Errors are `HotUpdateError` with a code from `HotUpdateErrorCode`; a new code goes into the
   README's table and the docs page of statuses and errors (`docs/{en,vi}/hot-update/statuses.md`
   in `vie-stack/vie-stack.github.io`; see the `stack-docs` skill).
-- Browser code runs on Chromium 68: no built-in newer than it; `BigInt` only in `js-crypto`.
+- Browser code runs on Chromium 68: no built-in newer than it; `BigInt` only in `js-crypto`,
+  inside `constants()`: a module-level `BigInt(...)` stops an older engine at the import. Without it
+  `verify` throws `NO_CRYPTO` (never `true`, nor `false`: that would read as a bad signature), and
+  `loadBuiltin` still runs the built-in copy (`test/no-bigint.test.ts`).
 
 ## Release format
 
@@ -103,10 +106,15 @@ become `blob:` URLs (`createModules` of `src/loader.ts`), the entry page's `src`
 rewritten (`rewriteHtml`) and it replaces the document. `launch` and `rollBack` in
 `src/app-indexeddb.ts` mirror the crate's choice: change both together. The page-wide state is
 `globalThis.__jsStackHotUpdateApp` (the choice is made once per page, also when the stored bundle
-then boots in it). Apps with a CSP need `blob:` in `script-src`, `style-src` and `img-src`.
+then boots in it). The store's records and files go through a `Disk`, picked once per store
+(`pickDisk`): `idbDisk`, or `localDisk` (localStorage; files as text of 15 bits a character, `pack`) when a
+probe write to IndexedDB fails, as every one does in a packaged app on webOS 4. localStorage stays in
+use while it holds an active, pending or bad bundle. It takes bundles of at most `LOCAL_LIMIT` (4 MB of
+files), checked in `keep` before the download, and holds two at a time. With nothing writable it has no
+area and the limit 0: the app starts and keeps nothing. Apps with a CSP need `blob:` in `script-src`, `style-src` and `img-src`.
 
 Tests: `packages/hot-update/test/app.test.ts` (a fake native side and CDN), `test/app-indexeddb.test.ts`
-(`fake-indexeddb`, a fake `ModuleEnv`; each launch is a new page: delete the page-wide state); the Rust choice has
+(`fake-indexeddb`, `readOnlyIdb()` whose writes all fail, a `fakeStorage()` with a quota, a fake `ModuleEnv`; each launch is a new page: delete the page-wide state); the Rust choice has
 unit tests (`cargo test` in `packages/hot-update/tauri`, about 1 GB of output: point
 `CARGO_TARGET_DIR` at a temp folder and delete it).
 

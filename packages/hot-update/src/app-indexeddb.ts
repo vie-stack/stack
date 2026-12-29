@@ -6,7 +6,8 @@
 //
 // The app data folder (the native plugin) comes first. IndexedDB keeps a bundle when that folder
 // cannot (the plugin is missing or fails, the disk is full), and is the store of an app without the
-// native piece. A stored bundle runs in the page
+// native piece. Where IndexedDB cannot be written (a packaged app on webOS 4: every write fails with
+// QuotaExceededError), localStorage takes its place, for bundles of at most 4 MB. A stored bundle runs in the page
 // the built-in bundle opened: its files become `blob:` URLs rewritten at the links the CLI recorded
 // (as a mini app's do), and its entry page replaces the built-in one. The launch choice, the trial
 // and the rollbacks follow the native side's rules.
@@ -33,6 +34,11 @@ export interface AppIndexedDbOptions {
   name?: string;
   /** The IndexedDB factory. Default: the page's `indexedDB`. */
   indexedDB?: IDBFactory;
+  /**
+   * The storage that keeps bundles of at most 4 MB where IndexedDB cannot be written. Default: the
+   * page's `localStorage`; `null` for none (no bundle is then kept in such a page).
+   */
+  localStorage?: Storage | null;
   /** How `blob:` URLs are made (tests pass a fake). Default: `URL.createObjectURL`. */
   env?: ModuleEnv;
   /** The page's address the bundle's own paths resolve against. Default: the page's origin, `/`. */
@@ -74,6 +80,24 @@ interface PageRun {
   timer?: ReturnType<typeof setTimeout>;
 }
 
+/** Where the store keeps its records and files: IndexedDB, or localStorage. */
+interface Disk {
+  /** The most bytes of files a bundle may have here. Not set: as many as there is room for. */
+  limit?: number;
+  get<T>(store: string, key: string): Promise<T | undefined>;
+  put(store: string, key: string, value: unknown): Promise<void>;
+  putFile(version: string, path: string, bytes: Uint8Array): Promise<void>;
+  /** Every bundle, complete or not. */
+  releases(): Promise<Kept[]>;
+  /** The paths of the files stored of `version`. */
+  paths(version: string): Promise<string[]>;
+  files(version: string): Promise<Record<string, Uint8Array>>;
+  /** Deletes a bundle and its files. */
+  drop(version: string): Promise<void>;
+}
+
+type Fail = (message: string, cause?: unknown) => HotUpdateError;
+
 interface IndexedDbStore extends NativeBridge {
   state(native?: string): Promise<NativeState>;
   keep(release: AppChannelRelease): Promise<void>;
@@ -83,8 +107,15 @@ interface IndexedDbStore extends NativeBridge {
 
 const PAGE = "__jsStackHotUpdateApp";
 const BOOT = "boot";
+const PROBE = "probe";
 const RELEASES = "releases";
 const FILES = "files";
+/**
+ * The most bytes of files a bundle may have in localStorage. A browser gives an origin 10 MB of it
+ * (UTF-16, 2 bytes a character); a file takes 16 bits for 15, and the running bundle and the next one
+ * are there together, so this leaves the app over 1 MB of its own.
+ */
+const LOCAL_LIMIT = 4 * 1024 * 1024;
 
 /**
  * The store of an app's bundles for the `native` option of `createAppUpdate`: the native side (the
@@ -92,6 +123,7 @@ const FILES = "files";
  * cannot be read, or when a bundle cannot be written there (the bytes, already verified, go to
  * IndexedDB, if the bundle was built to run from `blob:` URLs); IndexedDB stays in use while it
  * holds the bundle that runs or the next one. The same choice, trial and rollback rules apply.
+ * Where IndexedDB cannot be written, localStorage is used in its place, for bundles of at most 4 MB.
  */
 export function appIndexedDb(options: AppIndexedDbOptions): NativeBridge {
   const idb = indexedDbStore(options);
@@ -160,20 +192,9 @@ export function appIndexedDb(options: AppIndexedDbOptions): NativeBridge {
   };
 }
 
-/** The IndexedDB side: one database with the launch state, the manifests kept and the files by version and path. */
-function indexedDbStore(options: AppIndexedDbOptions): IndexedDbStore {
-  const name = options.name || "js-stack-hot-update-app";
-  const readyTimeout = options.readyTimeout === undefined ? 15000 : options.readyTimeout;
-  const maxStarts = options.maxStarts === undefined ? 2 : options.maxStarts;
-  const global = globalThis as unknown as Record<string, PageRun | undefined>;
-  const page = (global[PAGE] = global[PAGE] || { running: null });
-  const reload = options.reload || (() => location.reload());
+/** An IndexedDB database with the launch state, the manifests kept and the files by version and path. */
+function idbDisk(options: AppIndexedDbOptions, name: string, fail: Fail): Disk {
   let db: Promise<IDBDatabase> | undefined;
-  // The active bundle of the last state read.
-  let active: string | null = null;
-
-  const fail = (message: string, cause?: unknown) =>
-    new HotUpdateError("STORE_FAILED", `App "${options.app}": ${message}`, options.app, cause);
 
   function open(): Promise<IDBDatabase> {
     if (db) return db;
@@ -199,26 +220,193 @@ function indexedDbStore(options: AppIndexedDbOptions): IndexedDbStore {
       const req = work(t.objectStore(store));
       if (req) req.onsuccess = () => (result = req.result);
       t.oncomplete = () => resolve(result);
-      t.onerror = t.onabort = () => reject(fail(`IndexedDB "${name}" failed.`, t.error));
+      t.onerror = t.onabort = () => reject(fail(`IndexedDB "${name}" failed.`, t.error || (req && req.error)));
     });
   }
 
-  const fileKey = (version: string, path: string) => version + "\n" + path;
   const range = (version: string) => IDBKeyRange.bound(version + "\n", version + "\n\uffff");
-  const readBoot = async (): Promise<Boot> =>
-    (await tx<Boot | undefined>(BOOT, "readonly", (s) => s.get(BOOT))) || fresh(native());
-  const saveBoot = (boot: Boot) => tx(BOOT, "readwrite", (s) => void s.put(boot, BOOT));
-  const kept = (version: string) => tx<Kept | undefined>(RELEASES, "readonly", (s) => s.get(version));
+  const put = (store: string, key: string, value: unknown) =>
+    tx<void>(store, "readwrite", (s) => void s.put(value, key));
+  const paths = async (version: string) =>
+    (await tx<IDBValidKey[]>(FILES, "readonly", (s) => s.getAllKeys(range(version)))).map((key) =>
+      String(key).slice(version.length + 1),
+    );
+  return {
+    get: <T>(store: string, key: string) => tx<T | undefined>(store, "readonly", (s) => s.get(key)),
+    put,
+    // Stored as an ArrayBuffer of its own: the bytes may be a part of a larger one.
+    putFile: (version, path, bytes) =>
+      put(FILES, version + "\n" + path, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)),
+    releases: () => tx<Kept[]>(RELEASES, "readonly", (s) => s.getAll()),
+    paths,
+    async files(version) {
+      const files: Record<string, Uint8Array> = {};
+      const stored = await tx<ArrayBuffer[]>(FILES, "readonly", (s) => s.getAll(range(version)));
+      (await paths(version)).forEach((path, i) => (files[path] = new Uint8Array(stored[i])));
+      return files;
+    },
+    async drop(version) {
+      await tx(FILES, "readwrite", (s) => void s.delete(range(version)));
+      await tx(RELEASES, "readwrite", (s) => void s.delete(version));
+    },
+  };
+}
+
+/**
+ * The same records and files in localStorage: the records as JSON, a file as text (`pack`). Without
+ * an `area` (nothing in the page can be written) it holds nothing and takes no bundle, so the app
+ * still starts, on its built-in bundle.
+ */
+function localDisk(area: Storage | undefined, name: string, fail: Fail): Disk {
+  const id = (store: string, key: string) => `${name}:${store}:${key}`;
+  const keys = (start: string): string[] => {
+    const out: string[] = [];
+    const n = area ? area.length : 0;
+    for (let i = 0; i < n; i++) {
+      const key = area!.key(i)!;
+      if (key.indexOf(start) === 0) out.push(key);
+    }
+    return out;
+  };
+  const read = (key: string) => {
+    const text = area && area.getItem(key);
+    return text ? JSON.parse(text) : undefined;
+  };
+  const write = async (key: string, text: string) => {
+    try {
+      if (area) area.setItem(key, text);
+    } catch (error) {
+      throw fail("localStorage, used where IndexedDB cannot be written, has no room left.", error);
+    }
+  };
+  const paths = (version: string) => {
+    const start = id(FILES, version + "\n");
+    return keys(start).map((key) => key.slice(start.length));
+  };
+  return {
+    limit: area ? LOCAL_LIMIT : 0,
+    get: async (store, key) => read(id(store, key)),
+    put: (store, key, value) => write(id(store, key), JSON.stringify(value)),
+    putFile: (version, path, bytes) => write(id(FILES, version + "\n" + path), pack(bytes)),
+    releases: async () => keys(id(RELEASES, "")).map(read),
+    paths: async (version) => paths(version),
+    async files(version) {
+      const files: Record<string, Uint8Array> = {};
+      for (const path of paths(version)) files[path] = unpack(area!.getItem(id(FILES, version + "\n" + path))!);
+      return files;
+    },
+    async drop(version) {
+      for (const key of keys(id(FILES, version + "\n"))) area!.removeItem(key);
+      if (area) area.removeItem(id(RELEASES, version));
+    },
+  };
+}
+
+/** Where the text of 15 bits starts: from here, 2^15 characters with no surrogate among them. */
+const PACK = 0x3400;
+
+/** Bytes as text, 15 bits a character after their count: localStorage counts 2 bytes a character. */
+function pack(bytes: Uint8Array): string {
+  let out = bytes.length + ":";
+  let codes: number[] = [];
+  let value = 0;
+  let bits = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    value = (value << 8) | bytes[i];
+    bits += 8;
+    if (bits < 15) continue;
+    bits -= 15;
+    codes.push(PACK + (value >> bits));
+    value &= (1 << bits) - 1;
+    // In pieces: a call takes only so many arguments.
+    if (codes.length === 8192) {
+      out += String.fromCharCode.apply(null, codes);
+      codes = [];
+    }
+  }
+  if (bits) codes.push(PACK + (value << (15 - bits)));
+  return out + String.fromCharCode.apply(null, codes);
+}
+
+/** The bytes of {@link pack}'s text. */
+function unpack(text: string): Uint8Array {
+  const start = text.indexOf(":");
+  const out = new Uint8Array(Number(text.slice(0, start)));
+  let value = 0;
+  let bits = 0;
+  let o = 0;
+  for (let i = start + 1; i < text.length; i++) {
+    value = (value << 15) | (text.charCodeAt(i) - PACK);
+    bits += 15;
+    while (bits >= 8 && o < out.length) {
+      bits -= 8;
+      out[o++] = value >> bits;
+      value &= (1 << bits) - 1;
+    }
+  }
+  return out;
+}
+
+/** The page's localStorage; `undefined` where it has none or refuses it. */
+function pageStorage(): Storage | undefined {
+  try {
+    return localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * IndexedDB, or localStorage where IndexedDB cannot be written: a packaged app on webOS 4 (Chrome 53,
+ * a `file:` page) opens the database and reads it, but every write fails with QuotaExceededError, one
+ * byte too. So a write is tried. localStorage stays in use while it holds the bundle that runs, the
+ * next one, or one that failed to start here.
+ */
+async function pickDisk(options: AppIndexedDbOptions, fail: Fail): Promise<Disk> {
+  const name = options.name || "js-stack-hot-update-app";
+  const area = options.localStorage === undefined ? pageStorage() : options.localStorage || undefined;
+  const local = localDisk(area, name, fail);
+  const boot = await local.get<Boot>(BOOT, BOOT);
+  if (boot && (boot.active || boot.pending || boot.bad.length)) return local;
+  const idb = idbDisk(options, name, fail);
+  try {
+    await idb.put(BOOT, PROBE, 1);
+    return idb;
+  } catch {
+    // Not writable: localStorage, if that is.
+  }
+  try {
+    await local.put(BOOT, PROBE, 1);
+    return local;
+  } catch {
+    return localDisk(undefined, name, fail);
+  }
+}
+
+/** The page's side: the launch choice, the bundles kept, and the active one run in the page. */
+function indexedDbStore(options: AppIndexedDbOptions): IndexedDbStore {
+  const readyTimeout = options.readyTimeout === undefined ? 15000 : options.readyTimeout;
+  const maxStarts = options.maxStarts === undefined ? 2 : options.maxStarts;
+  const global = globalThis as unknown as Record<string, PageRun | undefined>;
+  const page = (global[PAGE] = global[PAGE] || { running: null });
+  const reload = options.reload || (() => location.reload());
+  let picked: Promise<Disk> | undefined;
+  // The active bundle of the last state read.
+  let active: string | null = null;
+
+  const fail: Fail = (message, cause) =>
+    new HotUpdateError("STORE_FAILED", `App "${options.app}": ${message}`, options.app, cause);
+  const disk = () => picked || (picked = pickDisk(options, fail));
+
   const native = () => page.native || options.version;
+  const readBoot = async (): Promise<Boot> => (await (await disk()).get<Boot>(BOOT, BOOT)) || fresh(native());
+  const saveBoot = async (boot: Boot) => (await disk()).put(BOOT, BOOT, boot);
+  const kept = async (version: string) => (await disk()).get<Kept>(RELEASES, version);
+  const drop = async (version: string) => (await disk()).drop(version);
 
   async function complete(): Promise<string[]> {
-    const all = await tx<Kept[]>(RELEASES, "readonly", (s) => s.getAll());
+    const all = await (await disk()).releases();
     return all.filter((k) => k.complete).map((k) => k.release.version);
-  }
-
-  async function drop(version: string): Promise<void> {
-    await tx(FILES, "readwrite", (s) => void s.delete(range(version)));
-    await tx(RELEASES, "readwrite", (s) => void s.delete(version));
   }
 
   // The launch choice, once per page (the native side makes it before the webview loads).
@@ -282,20 +470,33 @@ function indexedDbStore(options: AppIndexedDbOptions): IndexedDbStore {
         for (const link of Array.isArray(f.links) ? f.links : f.links === undefined ? [] : [null])
           if (!link || ((link[0] === "s" || link[0] === "d" || link[0] === "c") && !paths[link[3]]))
             throw fail(`${f.path} of ${release.version} has a link outside the bundle.`);
-      await tx(RELEASES, "readwrite", (s) => void s.put({ release, complete: false }, release.version));
+      const d = await disk();
+      if (d.limit !== undefined) {
+        const size = release.files.reduce((n, f) => n + f.size, 0);
+        if (size > d.limit)
+          throw fail(
+            d.limit
+              ? `${release.version} has ${size} bytes: IndexedDB cannot be written in this page, and localStorage ` +
+                  `keeps a bundle of at most ${d.limit} bytes.`
+              : `${release.version} cannot be kept: this page can write neither IndexedDB nor localStorage.`,
+          );
+        // Room for two bundles only: the one that runs and this one.
+        const boot = await readBoot();
+        for (const k of await d.releases()) if (k.release.version !== boot.active) await d.drop(k.release.version);
+      }
+      await d.put(RELEASES, release.version, { release, complete: false });
     },
     async stage(version, path, bytes) {
-      const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-      await tx(FILES, "readwrite", (s) => void s.put(copy, fileKey(version, path)));
+      await (await disk()).putFile(version, path, bytes);
     },
     async commit(version, entry) {
       const k = await kept(version);
       if (!k || k.release.entry !== entry) throw fail(`${version} was not kept before its files.`);
-      const keys = await tx<IDBValidKey[]>(FILES, "readonly", (s) => s.getAllKeys(range(version)));
+      const d = await disk();
       const have: Record<string, true> = {};
-      for (const key of keys) have[String(key).slice(version.length + 1)] = true;
+      for (const path of await d.paths(version)) have[path] = true;
       for (const f of k.release.files) if (!have[f.path]) throw fail(`${f.path} of ${version} was not stored.`);
-      await tx(RELEASES, "readwrite", (s) => void s.put({ release: k.release, complete: true }, version));
+      await d.put(RELEASES, version, { release: k.release, complete: true });
     },
     async discard(version) {
       const k = await kept(version);
@@ -342,11 +543,8 @@ function indexedDbStore(options: AppIndexedDbOptions): IndexedDbStore {
     },
     async runVersion(version: string): Promise<never> {
       const k = await kept(version);
-      const files: Record<string, Uint8Array> = {};
-      const stored = await tx<ArrayBuffer[]>(FILES, "readonly", (s) => s.getAll(range(version)));
-      const keys = await tx<IDBValidKey[]>(FILES, "readonly", (s) => s.getAllKeys(range(version)));
-      keys.forEach((key, i) => (files[String(key).slice(version.length + 1)] = new Uint8Array(stored[i])));
-      if (!k || !k.complete || k.release.files.some((f) => !files[f.path])) {
+      const files = await (await disk()).files(version);
+      if (!k || !k.complete || k.release.files.some((f) => !files[f.path] || files[f.path].length !== f.size)) {
         const boot = await readBoot();
         if (boot.active === version) {
           const has = (await complete()).filter((v) => v !== version);

@@ -45,9 +45,9 @@ Each optional part is its own subpath, so an app pays only for what it imports:
 | Import                               | For                                               | Size (min+gzip)                                   |
 | ------------------------------------ | ------------------------------------------------- | ------------------------------------------------- |
 | `@js-stack/hot-update`               | the shell (host)                                  | about 6.4 KB on top of the `@js-stack/micro` host |
-| `@js-stack/hot-update/js-crypto`     | engines or pages without `crypto.subtle`          | about 1.9 KB more                                 |
+| `@js-stack/hot-update/js-crypto`     | engines or pages without `crypto.subtle`          | about 2.1 KB more                                 |
 | `@js-stack/hot-update/tauri`         | a desktop or phone app's whole web bundle         | about 4.3 KB, alone (no micro host)               |
-| `@js-stack/hot-update/app-indexeddb` | IndexedDB when the app data folder cannot be used | about 3.4 KB more                                 |
+| `@js-stack/hot-update/app-indexeddb` | IndexedDB when the app data folder cannot be used | about 4.3 KB more                                 |
 | `@js-stack/hot-update/node`          | release scripts and the `hot-update` CLI (Node)   | not shipped to the browser                        |
 
 `pnpm size` in this repository measures the numbers above.
@@ -237,17 +237,17 @@ On the docs site: https://vie-stack.github.io/hot-update/statuses
 
 `HotUpdateError` has a `code`, the `app` and the `cause`:
 
-| Code              | When                                                                                                                                          |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BAD_MANIFEST`    | The manifest is not JSON, has another `format`, misses a field, has an unsafe path, or is for another app or channel.                         |
-| `BAD_SIGNATURE`   | The signature does not match, or its key id is not in `publicKeys`.                                                                           |
-| `STALE`           | The manifest's `seq` is lower than one the device accepted on that channel (an old manifest served again).                                    |
-| `BAD_FILE`        | A file's size or SHA-256 differs from the manifest (on download, or at launch with `verifyOnLaunch`).                                         |
-| `DOWNLOAD_FAILED` | The manifest or a file did not load (offline, HTTP error, CORS).                                                                              |
-| `NO_CRYPTO`       | No `crypto.subtle` and no `crypto` option. Updates are off; the built-in copy runs without checks.                                            |
-| `STORE_FAILED`    | IndexedDB failed (missing, full, broken). Updates are off; the built-in copy runs.                                                            |
-| `LOAD_FAILED`     | A stored version could not be made into modules (a file missing from the store). It is marked bad; the built-in copy runs in the same launch. |
-| `UNVERIFIED_LOAD` | The federation runtime asked for a file of the release by URL (a classic script or a link) instead of the verified modules.                   |
+| Code              | When                                                                                                                                                                         |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BAD_MANIFEST`    | The manifest is not JSON, has another `format`, misses a field, has an unsafe path, or is for another app or channel.                                                        |
+| `BAD_SIGNATURE`   | The signature does not match, or its key id is not in `publicKeys`.                                                                                                          |
+| `STALE`           | The manifest's `seq` is lower than one the device accepted on that channel (an old manifest served again).                                                                   |
+| `BAD_FILE`        | A file's size or SHA-256 differs from the manifest (on download, or at launch with `verifyOnLaunch`).                                                                        |
+| `DOWNLOAD_FAILED` | The manifest or a file did not load (offline, HTTP error, CORS).                                                                                                             |
+| `NO_CRYPTO`       | No `crypto.subtle` and no `crypto` option, or `jsCrypto` on an engine without `BigInt`. Updates are off; the built-in copy runs, its signature not checked.                  |
+| `STORE_FAILED`    | IndexedDB failed (missing, full, broken). Updates are off; the built-in copy runs. In `./app-indexeddb`: a bundle could not be kept (over 4 MB in localStorage, or no room). |
+| `LOAD_FAILED`     | A stored version could not be made into modules (a file missing from the store). It is marked bad; the built-in copy runs in the same launch.                                |
+| `UNVERIFIED_LOAD` | The federation runtime asked for a file of the release by URL (a classic script or a link) instead of the verified modules.                                                  |
 
 When the mini app itself fails to load, the host's usual `MicroError` handling applies
 (`LOAD_FAILED`, the fallbacks of `@js-stack/micro`).
@@ -371,10 +371,14 @@ On the docs site: https://vie-stack.github.io/hot-update/signatures
 - In the app, `webCrypto()` uses `crypto.subtle`. Chromium has it only in **secure contexts**:
   `https:`, `localhost`, and `file:` pages. Older engines, or pages served over plain `http:`
   from a LAN, may not have it: pass `crypto: jsCrypto` from `@js-stack/hot-update/js-crypto`
-  (SHA-256 and P-256 verification in JavaScript, about 1.9 KB; it needs `BigInt`, which Chromium
-  67 and newer have). `webCrypto() || jsCrypto` takes the engine's when there is one.
-- Without any crypto, the built-in copy still runs (it comes with the store package), unchecked,
-  and updates are off (`NO_CRYPTO`).
+  (SHA-256 and P-256 verification in JavaScript, about 2.1 KB). `webCrypto() || jsCrypto` takes the
+  engine's when there is one.
+- `jsCrypto` checks a signature with `BigInt`, which Chromium 67 and newer have. Importing it is safe
+  on any engine: on an older one with `crypto.subtle` (webOS 4, Chrome 53), `webCrypto() || jsCrypto`
+  never needs it. With neither, its `verify` fails with `NO_CRYPTO`: a signature that cannot be checked
+  is never taken as good, no update is downloaded, and the app goes on with the version it has.
+- Without any crypto that works, the built-in copy still runs (it comes with the store package), its
+  signature unchecked, and updates are off (`NO_CRYPTO`).
 - Every file's SHA-256 and size are checked when it is downloaded and, by default, at each launch.
 
 ## Keys
@@ -558,6 +562,16 @@ const updates = createAppUpdate({
   store for that launch), or when a bundle's files or commit fail there (the bytes, already
   verified, are written to IndexedDB instead). It stays in use while it holds the bundle that runs
   or the next one; the native side is tried again once it holds neither.
+- **Where IndexedDB cannot be written, localStorage takes its place.** In a packaged app on webOS 4
+  (seen on an LG 55UM7300PTA, webOS 4.10, Chrome 53, a `file:` page) IndexedDB opens and reads, but
+  every write fails with `QuotaExceededError`, one byte too. The store tries a write at launch and, when
+  it fails (or the page has no IndexedDB), keeps the bundle in localStorage, with no setting. **A bundle
+  may then have at most 4 MB of files** (4,194,304 bytes, as they are, not compressed): a larger one is
+  refused before it is downloaded (`STORE_FAILED`), and the app stays on the bundle it has. A browser
+  gives a page 10 MB of localStorage; the running bundle and the next one are there together and take up
+  to 9 MB of it, so keep what the app itself stores there under 1 MB. Only those two are kept: when a
+  new bundle is downloaded the others are deleted, so one that then fails on trial may go back to the
+  built-in bundle instead of the one before. With no room there either, the app starts and no bundle is kept.
 - **How a stored bundle runs:** the native side cannot serve it, so the built-in bundle's page
   opens first and `boot()` puts the stored one in its place: every file of the bundle becomes a
   `blob:` URL, rewritten at the links the CLI recorded (as a mini app's chunks are), and its entry
@@ -576,19 +590,20 @@ const updates = createAppUpdate({
   bundle all work as on the native side (the page's own timer does what the native watchdog does).
 - **CSP:** an app with a Content-Security-Policy needs `blob:` in `script-src`, and in `style-src`
   and `img-src` (or `default-src`) for the bundle's CSS and pictures; nothing more.
-- **Size:** about 3.4 KB gzipped on top of `./tauri`, with the loader; an app that does not import
+- **Size:** about 4.3 KB gzipped on top of `./tauri`, with the loader; an app that does not import
   it pays 0 bytes (the two optional hooks of `NativeBridge` it uses cost under 30 bytes).
 
-| Option         | Default                     | What                                                                    |
-| -------------- | --------------------------- | ----------------------------------------------------------------------- |
-| `app`          | (required)                  | The app id the bundles are signed for.                                  |
-| `version`      | (required)                  | The built-in bundle's version (the native one is used when it answers). |
-| `native`       | `tauriBridge()`             | The native side tried first; `null` for IndexedDB only.                 |
-| `readyTimeout` | `15000`                     | Milliseconds a new bundle has to call `markReady()`.                    |
-| `maxStarts`    | `2`                         | Launches without `markReady()` before a rollback.                       |
-| `name`         | `"js-stack-hot-update-app"` | The database name.                                                      |
-| `indexedDB`    | the page's                  | The IndexedDB factory (tests pass `fake-indexeddb`).                    |
-| `reload`       | `location.reload()`         | Reloads the page after a rollback.                                      |
+| Option         | Default                     | What                                                                              |
+| -------------- | --------------------------- | --------------------------------------------------------------------------------- |
+| `app`          | (required)                  | The app id the bundles are signed for.                                            |
+| `version`      | (required)                  | The built-in bundle's version (the native one is used when it answers).           |
+| `native`       | `tauriBridge()`             | The native side tried first; `null` for IndexedDB only.                           |
+| `readyTimeout` | `15000`                     | Milliseconds a new bundle has to call `markReady()`.                              |
+| `maxStarts`    | `2`                         | Launches without `markReady()` before a rollback.                                 |
+| `name`         | `"js-stack-hot-update-app"` | The database name, and the start of the localStorage keys.                        |
+| `indexedDB`    | the page's                  | The IndexedDB factory (tests pass `fake-indexeddb`).                              |
+| `localStorage` | the page's                  | Keeps bundles of at most 4 MB where IndexedDB cannot be written; `null` for none. |
+| `reload`       | `location.reload()`         | Reloads the page after a rollback.                                                |
 
 ## Storage
 
@@ -667,9 +682,12 @@ The target is Chromium 68 and newer, like `@js-stack/micro`:
 
 - The package ships syntax Chromium 68 runs and calls no built-in newer than it (`pnpm legacy`).
 - `blob:` module scripts, `import()` of a `blob:` URL, IndexedDB `getAllKeys`, `TextDecoder` and
-  WebCrypto ECDSA are in Chromium 68. `jsCrypto` needs `BigInt` (Chromium 67).
+  WebCrypto ECDSA are in Chromium 68. The signature check of `jsCrypto` needs `BigInt` (Chromium 67).
+- `./tauri` and `./app-indexeddb` also work in an app built down to Chrome 53 (webOS 4): localStorage in
+  place of an IndexedDB that cannot be written, and `crypto.subtle` with no `BigInt`.
 
-What is tested in this repository's CI: unit tests (Vitest, fake IndexedDB) for manifest
+What is tested in this repository's CI: unit tests (Vitest, fake IndexedDB, one whose writes all fail,
+an engine without `BigInt`) for manifest
 verification, signatures (WebCrypto and the JavaScript fallback against Node's signatures),
 version selection, rollout, rollback, compat refusal, the CLI and the link rewriting; and the
 example in headless Chrome (current version): built-in copy, download, restart on the stored

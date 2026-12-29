@@ -22,7 +22,7 @@
 //   plain-hot-update-tauri (@js-stack/hot-update/tauri, a desktop or phone app's whole bundle) holds
 //   nothing of micro nor of hot-update's mini app side (the loader, the IndexedDB store), and no
 //   other plain app holds its module. hot-update-tauri-indexeddb shows what the IndexedDB fallback
-//   (@js-stack/hot-update/app-indexeddb, with the loader) adds to it.
+//   (@js-stack/hot-update/app-indexeddb, with the loader and its localStorage fallback) adds to it.
 //   No app but dom holds @js-stack/renderer/dom, plain or not, and dom holds none of the WebGL modules
 //   and no StyleX code.
 //   No app holds anything of @vie-stack/cli (a devDependency: tvs.config.ts and the tvs binary run
