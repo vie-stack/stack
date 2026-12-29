@@ -1,5 +1,5 @@
 // Bundle-size check for the packages (@js-stack/micro, @js-stack/hot-update, @js-stack/api,
-// @js-stack/renderer, @vie-stack/focus, @js-stack/player, @vie-stack/native). Each app in scripts/size is bundled the way an app would
+// @js-stack/renderer, @vie-stack/focus, @js-stack/player, @vie-stack/native, @js-stack/debug). Each app in scripts/size is bundled the way an app would
 // be (rolldown, minified, the built packages' dist) and gzipped. The Module Federation runtime and
 // solid-js are left out (external): the federation build plugin puts the runtime in every host
 // anyway, and the check is about what the packages add. @tanstack/* is left out too (an app that
@@ -25,6 +25,9 @@
 //   (@js-stack/hot-update/app-indexeddb, with the loader) adds to it.
 //   No app but dom holds @js-stack/renderer/dom, plain or not, and dom holds none of the WebGL modules
 //   and no StyleX code.
+//   plain-debug (@js-stack/debug's recorder) holds none of its subpaths (the report, the exports, the
+//   overlay) and of the other packages only the key names of @vie-stack/focus. No app but the debug ones
+//   holds anything of it, and no app at all its receiver (./node).
 //   No app holds anything of @vie-stack/cli (a devDependency: tvs.config.ts and the tvs binary run
 //   in Node, never in the app).
 // - Every other app shows what one subpath costs on top of the plain app its first comment names
@@ -43,7 +46,7 @@ const baselineFile = fileURLToPath(new URL("./size-baseline.json", import.meta.u
 const write = process.argv.includes("--write");
 // Modules of the opt-in subpaths, in the packages' dist.
 const OPT_IN =
-  /\/(micro\/dist\/(solid|vite|polyfills)|hot-update\/dist\/(js-crypto|tauri|app-indexeddb|node|node\/[\w-]+)|api\/dist\/(auth|solid)|renderer\/dist\/(animation|glide|virtual|stats|image-url|dynamic-texture|backdrop|resize|text-skeleton|subpixel|dom|solid|solid\/jsx-runtime|solid\/nav)|focus\/dist\/(repeat|memory)|native\/dist\/(photos|share|pick|open|notifications))\.js$/;
+  /\/(micro\/dist\/(solid|vite|polyfills)|hot-update\/dist\/(js-crypto|tauri|app-indexeddb|node|node\/[\w-]+)|api\/dist\/(auth|solid)|renderer\/dist\/(animation|glide|virtual|stats|image-url|dynamic-texture|backdrop|resize|text-skeleton|subpixel|dom|solid|solid\/jsx-runtime|solid\/nav)|focus\/dist\/(repeat|memory)|native\/dist\/(photos|share|pick|open|notifications)|debug\/dist\/(report|export|overlay|node|node\/[\w-]+))\.js$/;
 // Modules of the host side, which a mini app's entry must not pull in.
 const HOST_SIDE = /\/(micro\/dist\/(host|compat|errors|index)|hot-update\/dist\/[\w/-]+)\.js$/;
 // Modules of @vie-stack/nativescript, the Apple TV host, which no size app (no web app) may hold.
@@ -110,6 +113,12 @@ for (const file of apps) {
     );
     if (gl.length) errors.push(`dom contains the WebGL renderer or StyleX:\n    ${gl.join("\n    ")}`);
   }
+  // @js-stack/debug is a development tool: only an app that imports it may hold a byte of it, and never its
+  // receiver.
+  const debug = r.modules.filter(
+    (m) => /\/debug\/dist\/node(\.js$|\/)/.test(m) || (!/^(plain-)?debug/.test(name) && /\/debug\/dist\//.test(m)),
+  );
+  if (debug.length) errors.push(`${name} contains @js-stack/debug:\n    ${debug.join("\n    ")}`);
   if (name.startsWith("plain-")) {
     const leaked = r.modules.filter(
       (m) =>
@@ -121,6 +130,9 @@ for (const file of apps) {
         (name !== "plain-api" && /\/api\/dist\//.test(m)) ||
         (name === "plain-api" && /\/(micro|hot-update)\/dist\//.test(m)) ||
         (name === "plain-renderer" && /\/focus\/dist\//.test(m)) ||
+        (name === "plain-debug" &&
+          /\/packages\//.test(m) &&
+          !/\/(debug\/dist\/|focus\/dist\/(index|keys)\.js$)/.test(m)) ||
         (name === "plain-focus" && /\/renderer\/dist\//.test(m)) ||
         (name.startsWith("plain-player-") && playerLeak(name.slice("plain-player-".length), m)) ||
         (name !== "plain-native" && /\/native\/dist\//.test(m)) ||

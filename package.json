@@ -18,10 +18,12 @@
     "format:check": "prettier --check .",
     "example:check": "node scripts/example-check.mjs",
     "subpixel:check": "node scripts/subpixel-check.mjs",
-    "backdrop:check": "node scripts/backdrop-check.mjs"
+    "backdrop:check": "node scripts/backdrop-check.mjs",
+    "debug:check": "node scripts/debug-check.mjs"
   },
   "devDependencies": {
     "@js-stack/api": "workspace:*",
+    "@js-stack/debug": "workspace:*",
     "@js-stack/micro": "workspace:*",
     "@js-stack/player": "workspace:*",
     "@solidjs/compiler": "^2.0.4",

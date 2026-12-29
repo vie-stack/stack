@@ -48,6 +48,10 @@ and gzips it.
 
 - **No app** holds a module of `@vie-stack/nativescript` (`NATIVESCRIPT`): it is the Apple TV host,
   imported only by an app's `nativescript/` project, never by a web build.
+- `plain-debug` is `@js-stack/debug`'s recorder: it holds none of `report`, `export`, `overlay` or `node`
+  (in `OPT_IN`), and of the other packages only the key names of `@vie-stack/focus`. No app but the `debug`
+  ones holds anything of `debug/dist/`, and none its receiver. `debug-report`, `debug-export` and
+  `debug-overlay` are each subpath over it (`export` holds the report, `overlay` both).
 - `plain-native` is `@vie-stack/native`'s root (`isNativeApp`, the errors): it holds none of
   `photos`, `share`, `pick`, `open` or `notifications` (in `OPT_IN`), and no other plain app holds anything of
   `native/dist/`. `native-photos`, `native-share`, `native-pick`, `native-open` and `native-notifications` are each subpath over it.
@@ -57,7 +61,7 @@ Adding an opt-in subpath:
 1. Add `scripts/size/<sub>.ts`: the plain app plus the subpath.
 2. Add its dist module to `OPT_IN` (micro's `solid`, `vite` and `polyfills`, hot-update's
    `js-crypto`, `tauri`, `app-indexeddb`, `node` and `node/*`, api's `auth` and `solid`, renderer's `animation`, `glide`, `virtual`,
-   `stats`, `image-url`, `dynamic-texture`, `backdrop`, `resize`, `subpixel`, `solid`, `solid/jsx-runtime` and `solid/nav`, focus's `repeat` and `memory` today).
+   `stats`, `image-url`, `dynamic-texture`, `backdrop`, `resize`, `subpixel`, `solid`, `solid/jsx-runtime` and `solid/nav`, focus's `repeat` and `memory`, debug's `report`, `export`, `overlay`, `node` and `node/*` today).
 3. `pnpm build && node scripts/size-check.mjs --write` (its budget), then `pnpm size`.
 
 When an app grew on purpose: `node scripts/size-check.mjs --write`, commit

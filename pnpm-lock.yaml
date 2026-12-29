@@ -11,6 +11,9 @@ importers:
       '@js-stack/api':
         specifier: workspace:*
         version: link:packages/api
+      '@js-stack/debug':
+        specifier: workspace:*
+        version: link:packages/debug
       '@js-stack/hot-update':
         specifier: workspace:*
         version: link:packages/hot-update
@@ -182,6 +185,19 @@ importers:
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.8
+
+  packages/debug:
+    dependencies:
+      '@vie-stack/focus':
+        specifier: workspace:*
+        version: link:../focus
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
+      happy-dom:
+        specifier: ^20.0.0
+        version: 20.14.6
 
   packages/focus:
     devDependencies:

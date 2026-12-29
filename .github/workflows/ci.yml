@@ -36,6 +36,8 @@ jobs:
       - run: pnpm subpixel:check
       # The pixels of @js-stack/renderer/backdrop in headless Chrome: blurred, tinted, drawn again only when what is behind changes.
       - run: pnpm backdrop:check
+      # A bug recorded with @js-stack/debug in headless Chrome, sent to its receiver, and the report read back.
+      - run: pnpm debug:check
       # The built example in headless Chrome (the runner's /usr/bin/google-chrome).
       - run: pnpm example:check
 

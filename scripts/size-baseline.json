@@ -3,6 +3,10 @@
     "min": 3479,
     "gzip": 1654
   },
+  "plain-debug": {
+    "min": 24338,
+    "gzip": 10153
+  },
   "plain-focus": {
     "min": 7270,
     "gzip": 2953
@@ -162,5 +166,17 @@
   "native-open": {
     "min": 1305,
     "gzip": 801
+  },
+  "debug-export": {
+    "min": 40204,
+    "gzip": 16260
+  },
+  "debug-overlay": {
+    "min": 46005,
+    "gzip": 18619
+  },
+  "debug-report": {
+    "min": 36831,
+    "gzip": 14993
   }
 }
