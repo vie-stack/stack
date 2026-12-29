@@ -15,6 +15,13 @@ const imageQuad = (quads: ReturnType<ReturnType<typeof fakeRenderer>["quads"]>) 
   return q[0]!;
 };
 
+// createImageBitmap of an engine that knows no resize options (Chrome 53, with no OffscreenCanvas).
+const ignoreResize = () => {
+  const g = globalThis as Record<string, unknown>;
+  const make = g.createImageBitmap as (...args: unknown[]) => Promise<unknown>;
+  g.createImageBitmap = (...args: unknown[]) => make(...args.filter((a, i) => i === 0 || typeof a === "number"));
+};
+
 describe("image fit", () => {
   test("fill (the default) stretches the image to the box", async () => {
     const calls = fakeImages({ "a.png": [800, 400] });
@@ -104,6 +111,61 @@ describe("image fit", () => {
     await settle();
     const r = imageQuad(quads());
     expect([r.x0, r.y0, r.x1, r.y1]).toEqual([100, 100, 400, 550]);
+  });
+
+  test.each([
+    ["fill", [800, 400], [50, 50, 450, 450]],
+    ["cover", [800, 400], [50, 50, 450, 450]],
+    // Its own shape, in the middle of the 400 x 400 box.
+    ["contain", [800, 400], [50, 150, 450, 350]],
+    // Larger than the box on one side only.
+    ["fill", [800, 320], [50, 50, 450, 450]],
+    ["contain", [320, 800], [170, 50, 330, 450]],
+  ] as const)(
+    "an engine that cannot resize as it decodes: %s of a %j file fits the box at every scale",
+    async (fit, file, focused) => {
+      const calls = fakeImages({ "a.png": [file[0], file[1]] });
+      ignoreResize();
+      const { renderer, quads, settle } = fakeRenderer();
+      const node = renderer.createNode({
+        x: 100,
+        y: 100,
+        w: 300,
+        h: 300,
+        src: "a.png",
+        fit,
+        border: { width: 4, color: 0xffffffff },
+      });
+      renderer.root.insert(node);
+      await settle();
+      const decoded = calls.length;
+      const rest = imageQuad(quads());
+      node.scale = 4 / 3;
+      await settle();
+      await settle();
+      const q = imageQuad(quads());
+      [q.x0, q.y0, q.x1, q.y1].forEach((v, i) => expect(v).toBeCloseTo(focused[i]!, 3));
+      // The picture it has is the file itself, as large as the box is drawn: the same pixels are not
+      // decoded and uploaded again.
+      if (fit === "contain" || Math.min(...file) >= 400) expect(calls).toHaveLength(decoded);
+      node.scale = 1;
+      await settle();
+      const back = imageQuad(quads());
+      expect([back.x0, back.y0, back.x1, back.y1]).toEqual([rest.x0, rest.y0, rest.x1, rest.y1]);
+    },
+  );
+
+  test("a node drawn bigger from the start, its picture larger than asked for: fitted to the box", async () => {
+    // Asked for at the box's size and at the drawn size before either is in: both come at the file's.
+    fakeImages({ "a.png": [900, 900] });
+    ignoreResize();
+    const { renderer, quads, settle } = fakeRenderer();
+    renderer.root.insert(renderer.createNode({ x: 100, y: 100, w: 300, h: 300, src: "a.png", scale: 1.5 }));
+    for (let i = 0; i < 4; i++) {
+      await settle();
+      for (const q of quads().filter((q) => q.u1 > 0)) expect([q.x0, q.y0, q.x1, q.y1]).toEqual([25, 25, 475, 475]);
+    }
+    imageQuad(quads());
   });
 
   test("a contained image keeps the fill under it (it does not cover the box)", async () => {

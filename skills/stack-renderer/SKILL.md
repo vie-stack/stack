@@ -117,7 +117,10 @@ create its canvas through `document`.
   at both ends, as there was before, blurs every poster). A node drawn bigger than its image
   (`ws > 1`, a focused card) is put in `settling` when written; the first frame that does not
   write it again asks for the image at the drawn size (a variant: `variantKey`,
-  `variantUsers`, `Pending.variant`), drawn on whole pixels. `dropVariant` frees it as soon as
+  `variantUsers`, `Pending.variant`), drawn on whole pixels only when it came at that size: an
+  engine that cannot resize (Chrome 53: no resize options, no `OffscreenCanvas`) gives the file's size,
+  larger or smaller, which is fitted to the box as any image, and is not asked for again when the
+  picture it has holds enough pixels (`enough`). `dropVariant` frees it as soon as
   the node's size changes; `TextureCache.add(..., shortLived)` puts it where a page has room, else
   on its own small page, never on a new 2048 page. Check sharpness with the variance of the
   Laplacian of a poster in a canvas capture (a good downscale of the bench's posters is about
