@@ -111,16 +111,20 @@ then boots in it). The store's records and files go through a `Disk`: `idbDisk`,
 IndexedDB writes over a size that changes from run to run, so no single check is enough: `pick` tries one byte
 at launch, `keep` a write as large as the bundle (`takes`) before the download, and any write that fails
 later (a file, the complete record, `boot`) goes to localStorage too (`leave`, `leaveIdb`, `toLocal`). `toLocal`
-copies the launch record and the running bundle first, then empties IndexedDB: the app never loses its
-current version, and `moved` in the record keeps it there. `appIndexedDb` holds the bundle's verified bytes until
-its commit, to write them again in the next store, and writes one file at a time (`inTurn`): two failures
-side by side must not both change the store. localStorage takes bundles of at most `LOCAL_LIMIT` (4 MB of files), two
+copies the running bundle, then the launch record, reads each back, and only then empties IndexedDB: the app never
+loses its current version, and `moved` in the record keeps it there. In a slow launch the page has **two stores**, the
+built-in page's and the stored bundle's (each its own copy of the code, so nothing at module level is shared), and
+both may store the same new bundle. So every call runs in one queue on the page-wide state (`inTurn`); `disk()` asks
+localStorage's record at every call (`held`) and never trusts what the store chose before; `keep` leaves the same bundle's
+files alone; and `fill` writes again, from the verified bytes `appIndexedDb` holds until `apply`, what the other store
+moved or dropped. A new call that reads and writes the launch record goes through `inTurn` too, and never calls it
+from inside a turn (it would wait for itself). localStorage takes bundles of at most `LOCAL_LIMIT` (4 MB of files), two
 at a time. With nothing writable it has no area and the limit 0: the app starts and keeps nothing.
 `download` in `src/tauri.ts` waits for all its workers before `discard`: a file written after it would stay.
 On a real webOS 4 TV packaged apps share one IndexedDB area: delete only the databases of your own app's name. Apps with a CSP need `blob:` in `script-src`, `style-src` and `img-src`.
 
 Tests: `packages/hot-update/test/app.test.ts` (a fake native side and CDN), `test/app-indexeddb.test.ts`
-(`fake-indexeddb`, `limitedIdb(takes)` which refuses the writes `takes` says no to, a `fakeStorage()` with a quota, a fake `ModuleEnv`; each launch is a new page: delete the page-wide state); the Rust choice has
+(`fake-indexeddb`, `limitedIdb(takes)` which refuses the writes `takes` says no to, a `fakeStorage()` with a quota, a fake `ModuleEnv`; "two stores in one page" runs every order of the two stores' calls and slow launches at random speeds; each launch is a new page: delete the page-wide state); the Rust choice has
 unit tests (`cargo test` in `packages/hot-update/tauri`, about 1 GB of output: point
 `CARGO_TARGET_DIR` at a temp folder and delete it).
 

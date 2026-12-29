@@ -457,7 +457,8 @@ does not cover it.
   signature that cannot be checked is an error (`NO_CRYPTO`), never a pass; the app stays on its version.
 - IndexedDB fallback (`./app-indexeddb`): opt in, the app data folder first. When a write to IndexedDB fails,
   at any point (packaged apps on webOS 4 refuse those over a size that changes from run to run), localStorage takes
-  its place with the running bundle in it, for bundles of at most 4 MB. It runs a bundle only
+  its place with the running bundle in it, for bundles of at most 4 MB. A page may have two stores (the built-in
+  page's and the stored bundle's): calls share one queue, and IndexedDB is emptied only after the copy reads back. It runs a bundle only
   when the signed bundle has `blob: true` (every link of its `.js`, `.mjs` and `.css` recorded by
   `buildAppRelease`) and every link names a file of the bundle; it follows the native side's launch
   choice, trial and rollbacks (`launch`, `rollBack` mirror the crate: change both together).

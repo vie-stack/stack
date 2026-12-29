@@ -7,6 +7,7 @@ import { verifyAppManifest, webCrypto, type AppChannelRelease, type ModuleEnv } 
 import { appIndexedDb, rewriteHtml } from "@js-stack/hot-update/app-indexeddb";
 import { buildAppRelease } from "@js-stack/hot-update/node";
 import { createAppUpdate, type NativeBridge, type NativeState } from "@js-stack/hot-update/tauri";
+import { storedName } from "../src/signed";
 import { tempDir, testKey, writeTree } from "./fixtures";
 
 /*
@@ -741,4 +742,213 @@ describe("where IndexedDB cannot be written (a packaged app on webOS 4)", () => 
     expect(await idbKeys(idb)).toEqual([]);
     expect(bundleKeys(map, "1.1.0")).toEqual([]);
   });
+});
+
+/*
+ * A slow launch: the installed page's check outlives the wait of `boot()`, the stored bundle starts in the
+ * same page, and both check, download and store the new bundle, each with a store of its own.
+ */
+describe("two stores in one page, while the bundles move to localStorage", () => {
+  const files = { "big.bin": new Uint8Array(150_000).fill(7) };
+  const current = release("1.1.0", { files });
+  const next = release("1.2.0", { files });
+  const signed = (r: ReturnType<typeof release>) => r.built.release as unknown as AppChannelRelease;
+
+  /** A page that runs 1.1.0 from IndexedDB, which has room for no other bundle, and its two stores. */
+  async function page() {
+    let room = Infinity;
+    const idb = limitedIdb((_key, bytes) => bytes <= room);
+    const { storage, map } = fakeStorage();
+    const open = (version = "1.0.0") =>
+      appIndexedDb({
+        app: APP,
+        version,
+        native: null,
+        indexedDB: idb,
+        localStorage: storage,
+        env: fakeEnv().env,
+        base: "https://app.test/",
+        show: () => undefined,
+        reload: () => undefined,
+        readyTimeout: 0,
+      });
+    newPage();
+    const before = open();
+    await before.state();
+    await store(before, current);
+    await before.apply("1.1.0", true);
+    newPage();
+    const installed = open();
+    await installed.state();
+    await installed.ready();
+    void installed.run!();
+    while (running() !== "1.1.0") await new Promise((r) => setImmediate(r));
+    const stored = open("1.1.0");
+    await stored.state();
+    room = 100_000;
+    /** The next launches: 1.1.0 is there with every byte, and so is what runs. */
+    const check = async (what: string) => {
+      newPage();
+      const after = open();
+      const state = await after.state();
+      expect(state.stored, what).toContain("1.1.0");
+      expect(["1.1.0", "1.2.0"], what).toContain(state.active);
+      expect(state.rolledBack, what).toBeNull();
+      if (state.active === "1.2.0") expect(state.previous, what).toBe("1.1.0");
+      void after.run!();
+      for (let i = 0; i < 200 && running() !== state.active; i++) await new Promise((r) => setImmediate(r));
+      expect(running(), what).toBe(state.active);
+      for (const f of current.built.release.files)
+        expect(map.has(`js-stack-hot-update-app:files:1.1.0\n${f.path}`), `${what}: ${f.path}`).toBe(true);
+      return state;
+    };
+    return { installed, stored, check, idb, map };
+  }
+
+  const bytesOf = (r: ReturnType<typeof release>, f: { sha256: string; path: string }) =>
+    new Uint8Array(readFileSync(join(r.out, "files", storedName(f as Parameters<typeof storedName>[0]))));
+
+  /** What `createAppUpdate` asks of the store for a new bundle, one call each; `fails`: a file does not come. */
+  const steps = (s: NativeBridge, r: ReturnType<typeof release>, fails = false): (() => Promise<void>)[] => {
+    const all = r.built.release.files;
+    const half = Math.ceil(all.length / 2);
+    const some = (list: typeof all) => () =>
+      Promise.all(list.map((f) => s.stage(r.built.release.version, f.path, bytesOf(r, f)))).then(() => undefined);
+    const start = [() => s.keep!(signed(r)), some(all.slice(0, half))];
+    if (fails) return [...start, () => s.discard(r.built.release.version)];
+    return [
+      ...start,
+      some(all.slice(half)),
+      () => s.commit(r.built.release.version, r.built.release.entry),
+      () => s.apply(r.built.release.version, false),
+    ];
+  };
+  async function store(s: NativeBridge, r: ReturnType<typeof release>) {
+    for (const step of steps(s, r).slice(0, -1)) await step();
+  }
+
+  /** Every order of the steps of two lists, each list in its own order: "a" or "b" at each place. */
+  function orders(a: number, b: number): string[] {
+    if (!a || !b) return ["a".repeat(a) + "b".repeat(b)];
+    return [...orders(a - 1, b).map((o) => "a" + o), ...orders(a, b - 1).map((o) => "b" + o)];
+  }
+
+  it.each([
+    ["both store the new bundle", false, false],
+    ["the installed page's download fails", true, false],
+    ["the stored bundle's download fails", false, true],
+    ["both downloads fail", true, true],
+  ])(
+    "keeps the running bundle in every order of their calls: %s",
+    async (_what, aFails, bFails) => {
+      const lengths = [aFails ? 3 : 5, bFails ? 3 : 5];
+      for (const order of orders(lengths[0], lengths[1]))
+        // One call after another, and each started while the last is under way.
+        for (const together of [false, true]) {
+          const p = await page();
+          const a = steps(p.installed, next, aFails);
+          const b = steps(p.stored, next, bFails);
+          const what = `${order}${together ? " together" : ""}`;
+          let lastA: Promise<void> = Promise.resolve();
+          let lastB: Promise<void> = Promise.resolve();
+          for (const who of order) {
+            const step = (who === "a" ? a : b).shift()!;
+            const run = (who === "a" ? lastA : lastB).then(step);
+            if (who === "a") lastA = run;
+            else lastB = run;
+            if (!together) await run;
+          }
+          await Promise.all([lastA, lastB]);
+          const state = await p.check(what);
+          // The new one is there too, and next, when a download of it came through.
+          expect(state.active, what).toBe(aFails && bFails ? "1.1.0" : "1.2.0");
+          expect(await idbKeys(p.idb), what).toEqual([]);
+        }
+    },
+    60_000,
+  );
+
+  it("keeps the new bundle when markReady comes between its last write and the choice to run it", async () => {
+    for (let at = 0; at <= 5; at++) {
+      const p = await page();
+      const a = steps(p.installed, next);
+      for (let i = 0; i <= 5; i++) {
+        if (i === at) await p.stored.ready();
+        if (i < 5) await a[i]();
+      }
+      expect((await p.check(`ready before step ${at}`)).active).toBe("1.2.0");
+    }
+  });
+
+  it("keeps a running bundle when the two are offered different versions", async () => {
+    const other = release("1.3.0", { files });
+    for (const order of orders(5, 5)) {
+      const p = await page();
+      const a = steps(p.installed, next);
+      const b = steps(p.stored, other);
+      for (const who of order) await (who === "a" ? a : b).shift()!();
+      newPage();
+      const state = await p.installed.state();
+      expect(state.active, order).toBe("1.1.0");
+      expect(state.stored, order).toContain("1.1.0");
+      expect(state.stored, order).toContain(state.pending);
+    }
+  }, 60_000);
+
+  it("leaves IndexedDB as it is when a copy in localStorage does not read back", async () => {
+    const idb = limitedIdb((_key, bytes) => bytes <= room);
+    let room = Infinity;
+    const { storage, map } = fakeStorage();
+    const lossy: Storage = {
+      ...storage,
+      get length() {
+        return map.size;
+      },
+      getItem: (k) => (k.indexOf("big.bin") >= 0 && map.has(k) ? map.get(k)!.slice(0, 100) : storage.getItem(k)),
+    };
+    const app = launcher(current, null, { idb, localStorage: lossy });
+    void app.open().updates.boot();
+    await settle();
+    room = 100_000;
+    const p = app.open(next.read);
+    expect((await p.store.state()).active).toBe("1.1.0");
+    await expect(p.store.keep!(signed(next))).rejects.toThrow(/no room for 1.2.0/);
+    expect(await idbKeys(idb)).toContain("1.1.0");
+    expect((await app.open().store.state()).active).toBe("1.1.0");
+  });
+
+  it("survives slow launches at random speeds", async () => {
+    let seed = 1;
+    const random = () => (seed = (Math.imul(seed, 48271) >>> 0) % 2147483647) / 2147483647;
+    for (let round = 0; round < 60; round++) {
+      const p = await page();
+      const what = `round ${round}`;
+      const slow = async (url: string) => {
+        await new Promise((r) => setTimeout(r, random() * 6));
+        return next.read(url);
+      };
+      const updates = (native: NativeBridge) =>
+        createAppUpdate({
+          url: "https://cdn.test/updates/",
+          publicKeys: key.publicKeys,
+          crypto,
+          read: slow,
+          native,
+          storage: memoryStorage(),
+          deviceId: "d",
+          app: APP,
+          reload: () => undefined,
+        });
+      const one = updates(p.installed);
+      const two = updates(p.stored);
+      const checks = [one.check(), new Promise((r) => setTimeout(r, random() * 8)).then(() => two.check())];
+      const ready = new Promise((r) => setTimeout(r, random() * 20)).then(() => two.markReady());
+      expect(await Promise.all(checks), what).toEqual([
+        { state: "ready", version: "1.2.0" },
+        { state: "ready", version: "1.2.0" },
+      ]);
+      await ready;
+      expect((await p.check(what)).active, what).toBe("1.2.0");
+    }
+  }, 60_000);
 });

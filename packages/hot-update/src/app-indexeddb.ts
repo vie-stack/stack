@@ -81,6 +81,23 @@ interface PageRun {
   chosen?: boolean;
   running: string | null;
   timer?: ReturnType<typeof setTimeout>;
+  /**
+   * The last call of any store of this page. In a slow launch there are two, the built-in page's and the
+   * stored bundle's (each with its own copy of this code), and both may store the same new bundle.
+   */
+  turn?: Promise<unknown>;
+}
+
+const pageRun = (): PageRun => {
+  const global = globalThis as unknown as Record<string, PageRun | undefined>;
+  return (global[PAGE] = global[PAGE] || { running: null });
+};
+
+/** Runs `work` once every call before it, of any store of the page, has ended. */
+function inTurn<T>(page: PageRun, work: () => Promise<T>): Promise<T> {
+  const done = (page.turn || Promise.resolve()).then(work);
+  page.turn = done.catch(() => undefined);
+  return done;
 }
 
 /** Where the store keeps its records and files: IndexedDB, or localStorage. */
@@ -108,6 +125,11 @@ interface IndexedDbStore extends NativeBridge {
   runVersion(version: string): Promise<never>;
   /** Leaves IndexedDB for localStorage after a failed write of `release`; `false` when it cannot. */
   leave(release: AppChannelRelease): Promise<boolean>;
+  /**
+   * Writes what is missing of a bundle being stored: another store of the page may have moved to
+   * localStorage, or dropped it, since. `true` when the bundle is complete already.
+   */
+  fill(release: AppChannelRelease, files: Record<string, Uint8Array>): Promise<boolean>;
 }
 
 const PAGE = "__jsStackHotUpdateApp";
@@ -168,13 +190,9 @@ export function appIndexedDb(options: AppIndexedDbOptions): NativeBridge {
   // Runs `work` on the store in use. When it fails while a bundle is stored, the bundle's files so far are
   // written to the next store, and `work` is done there.
   async function write(work: (store: NativeBridge) => Promise<void>): Promise<void> {
-    for (let again = false; ; again = true) {
+    for (;;) {
       try {
-        if (again) {
-          const { release, files } = staging!;
-          await idb.keep(release);
-          for (const path in files) await idb.stage(release.version, path, files[path]);
-        }
+        if (store() === idb && staging && (await idb.fill(staging.release, staging.files))) return;
         return await work(store());
       } catch (error) {
         if (!staging || !staging.release.blob || !(await next(staging.release))) throw error;
@@ -182,36 +200,39 @@ export function appIndexedDb(options: AppIndexedDbOptions): NativeBridge {
     }
   }
 
-  // One write after another, though files are downloaded side by side: two that fail together must not
-  // both change the store.
-  let queue: Promise<unknown> = Promise.resolve();
-  function inTurn(work: (store: NativeBridge) => Promise<void>): Promise<void> {
-    const done = queue.then(() => write(work));
-    queue = done.catch(() => undefined);
-    return done;
-  }
-
   const store = () => use || idb;
+  // One call after another, over every store of the page: each reads the launch record, changes it and
+  // writes it back, and a move to localStorage must not run beside another call.
+  const page = pageRun();
+  const turn = <T>(work: () => Promise<T>) => inTurn(page, work);
   return {
-    state,
-    async keep(release) {
-      staging = { release, files: {} };
-      if (store() === idb) await idb.keep(release);
-    },
-    async stage(version, path, bytes) {
-      if (staging && staging.release.blob) staging.files[path] = bytes;
-      await inTurn((s) => s.stage(version, path, bytes));
-    },
-    async commit(version, entry) {
-      await inTurn((s) => s.commit(version, entry));
-      staging = undefined;
-    },
-    async discard(version) {
-      staging = undefined;
-      await store().discard(version);
-    },
-    apply: (version, now) => store().apply(version, now),
-    ready: () => store().ready(),
+    state: () => turn(state),
+    keep: (release) =>
+      turn(async () => {
+        staging = { release, files: {} };
+        if (store() === idb) await idb.keep(release);
+      }),
+    stage: (version, path, bytes) =>
+      turn(async () => {
+        await write((s) => s.stage(version, path, bytes));
+        if (staging && staging.release.blob) staging.files[path] = bytes;
+      }),
+    commit: (version, entry) => turn(() => write((s) => s.commit(version, entry))),
+    discard: (version) =>
+      turn(() => {
+        staging = undefined;
+        return store().discard(version);
+      }),
+    apply: (version, now) =>
+      turn(async () => {
+        // The other store of the page may have dropped it since its commit (`ready` does).
+        const s = staging;
+        if (s && s.release.version === version && store() === idb)
+          await write((to) => to.commit(version, s.release.entry));
+        staging = undefined;
+        await store().apply(version, now);
+      }),
+    ready: () => turn(() => store().ready()),
     run: () => (store() === idb ? idb.start() : undefined),
   };
 }
@@ -302,6 +323,7 @@ function localDisk(area: Storage | undefined, name: string, fail: Fail): Disk {
     } catch (error) {
       throw fail("localStorage, used where IndexedDB has no room, is full.", error);
     }
+    if (area && area.getItem(key) !== text) throw fail("localStorage did not keep what was written.");
   };
   const paths = (version: string) => {
     const start = id(FILES, version + "\n");
@@ -380,6 +402,10 @@ function pageStorage(): Storage | undefined {
   }
 }
 
+/** Whether a kept bundle is `release`, file for file. */
+const same = (k: Kept | undefined, release: AppChannelRelease) =>
+  !!k && k.release.entry === release.entry && JSON.stringify(k.release.files) === JSON.stringify(release.files);
+
 /** The bytes of a bundle's files. */
 const sizeOf = (release: AppChannelRelease) => release.files.reduce((n, f) => n + f.size, 0);
 
@@ -410,8 +436,7 @@ async function takes(idb: Disk, size: number): Promise<boolean> {
 function indexedDbStore(options: AppIndexedDbOptions): IndexedDbStore {
   const readyTimeout = options.readyTimeout === undefined ? 15000 : options.readyTimeout;
   const maxStarts = options.maxStarts === undefined ? 2 : options.maxStarts;
-  const global = globalThis as unknown as Record<string, PageRun | undefined>;
-  const page = (global[PAGE] = global[PAGE] || { running: null });
+  const page = pageRun();
   const reload = options.reload || (() => location.reload());
   let home: Promise<Disk> | undefined;
   // The active bundle of the last state read.
@@ -423,16 +448,19 @@ function indexedDbStore(options: AppIndexedDbOptions): IndexedDbStore {
   const area = options.localStorage === undefined ? pageStorage() : options.localStorage || undefined;
   const local = localDisk(area, name, fail);
   const idb = idbDisk(options, name, fail);
-  const disk = () => home || (home = pick());
-
   /**
-   * IndexedDB, or localStorage where IndexedDB takes no write at all. localStorage stays in use while it
-   * holds the bundle that runs, the next one, or one that failed to start here, and once a bundle had to
-   * leave IndexedDB for it.
+   * Whether localStorage is the store: it holds the bundle that runs, the next one, or one that failed to
+   * start here, or a bundle had to leave IndexedDB for it.
    */
-  async function pick(): Promise<Disk> {
+  const held = async () => {
     const boot = await local.get<Boot>(BOOT, BOOT);
-    if (boot && (boot.moved || boot.active || boot.pending || boot.bad.length)) return local;
+    return !!boot && !!(boot.moved || boot.active || boot.pending || boot.bad.length);
+  };
+  // Asked at every call: the page's other store may have moved the bundles since the last one.
+  const disk = async () => ((await held()) ? local : home || (home = pick()));
+
+  /** IndexedDB, or localStorage where IndexedDB takes no write at all. */
+  async function pick(): Promise<Disk> {
     try {
       await idb.put(BOOT, PROBE, 1);
       return idb;
@@ -451,11 +479,12 @@ function indexedDbStore(options: AppIndexedDbOptions): IndexedDbStore {
   }
 
   /**
-   * Copies the launch record and these bundles from IndexedDB to localStorage, then empties IndexedDB. With
-   * no room for all of it, changes nothing and gives `false`.
+   * Copies the launch record and these bundles from IndexedDB to localStorage and, once every file and then
+   * the record read back as written, empties IndexedDB. With no room for all of it, or when localStorage is
+   * the store already (its record is never replaced by one from IndexedDB), changes nothing and gives `false`.
    */
   async function toLocal(boot: Boot, versions: (string | null)[]): Promise<boolean> {
-    if (!local.limit) return false;
+    if (!local.limit || (await held())) return false;
     const copied: string[] = [];
     try {
       // What an earlier use left there.
@@ -466,6 +495,7 @@ function indexedDbStore(options: AppIndexedDbOptions): IndexedDbStore {
         copied.push(version);
         if (sizeOf(k.release) > local.limit) throw fail(`${version} is too large for localStorage.`);
         const files = await idb.files(version);
+        for (const f of k.release.files) if (!files[f.path]) throw fail(`${f.path} of ${version} is missing.`);
         await local.put(RELEASES, version, { release: k.release, complete: false });
         for (const path in files) await local.putFile(version, path, files[path]);
         await local.put(RELEASES, version, k);
@@ -528,16 +558,15 @@ function indexedDbStore(options: AppIndexedDbOptions): IndexedDbStore {
   function watch(version: string): void {
     if (readyTimeout <= 0) return;
     if (page.timer) clearTimeout(page.timer);
-    page.timer = setTimeout(async () => {
-      // The bundle that runs has a store of its own in this page, which may have left IndexedDB.
-      home = undefined;
+    const late = async () => {
       const boot = await readBoot();
       if (!boot.trial || boot.active !== version) return;
       const has = await complete();
       rollBack(boot, "not-ready", (v) => has.indexOf(v) >= 0);
       await saveBoot(boot);
       reload();
-    }, readyTimeout);
+    };
+    page.timer = setTimeout(() => inTurn(page, late), readyTimeout);
   }
 
   return {
@@ -572,8 +601,13 @@ function indexedDbStore(options: AppIndexedDbOptions): IndexedDbStore {
         for (const link of Array.isArray(f.links) ? f.links : f.links === undefined ? [] : [null])
           if (!link || ((link[0] === "s" || link[0] === "d" || link[0] === "c") && !paths[link[3]]))
             throw fail(`${f.path} of ${release.version} has a link outside the bundle.`);
+      const version = release.version;
       const size = sizeOf(release);
       const boot = await readBoot();
+      const old = await kept(version);
+      // The page's other store has it already.
+      if (old && old.complete && same(old, release)) return;
+      if (boot.active === version) throw fail(`${version} is the bundle in use: its files are not replaced.`);
       let d = await disk();
       if (d === idb && !(await takes(idb, size))) {
         if (size <= local.limit! && !(await leaveIdb(boot, [boot.active])))
@@ -589,10 +623,26 @@ function indexedDbStore(options: AppIndexedDbOptions): IndexedDbStore {
         );
       // What a download cut short left; in localStorage, with room for two bundles only (the one that runs
       // and this one), the others too.
-      for (const k of await d.releases())
-        if (k.release.version !== boot.active && (d.limit !== undefined || !k.complete))
-          await d.drop(k.release.version);
-      await d.put(RELEASES, release.version, { release, complete: false });
+      for (const k of await d.releases()) {
+        const v = k.release.version;
+        // Files of this very bundle stay: the page's other store may be writing them.
+        if (v !== boot.active && (v === version ? !same(k, release) : d.limit !== undefined || !k.complete))
+          await d.drop(v);
+      }
+      await d.put(RELEASES, version, { release, complete: false });
+    },
+    async fill(release, files) {
+      const version = release.version;
+      let k = await kept(version);
+      if (!same(k, release)) {
+        await this.keep(release);
+        k = undefined;
+      }
+      if (k && k.complete) return true;
+      const d = await disk();
+      const have = await d.paths(version);
+      for (const path in files) if (have.indexOf(path) < 0) await d.putFile(version, path, files[path]);
+      return false;
     },
     leave: async (release) =>
       sizeOf(release) <= local.limit! && readBoot().then((boot) => leaveIdb(boot, [boot.active])),
@@ -652,30 +702,32 @@ function indexedDbStore(options: AppIndexedDbOptions): IndexedDbStore {
       return active && page.running !== active ? this.runVersion(active) : undefined;
     },
     async runVersion(version: string): Promise<never> {
-      const k = await kept(version);
-      const files = await (await disk()).files(version);
-      if (!k || !k.complete || k.release.files.some((f) => !files[f.path] || files[f.path].length !== f.size)) {
-        const boot = await readBoot();
-        if (boot.active === version) {
-          const has = (await complete()).filter((v) => v !== version);
-          rollBack(boot, "missing", (v) => has.indexOf(v) >= 0);
-          await saveBoot(boot);
+      const html = await inTurn(page, async () => {
+        const k = await kept(version);
+        const files = await (await disk()).files(version);
+        if (!k || !k.complete || k.release.files.some((f) => !files[f.path] || files[f.path].length !== f.size)) {
+          const boot = await readBoot();
+          if (boot.active === version) {
+            const has = (await complete()).filter((v) => v !== version);
+            rollBack(boot, "missing", (v) => has.indexOf(v) >= 0);
+            await saveBoot(boot);
+          }
+          return undefined;
         }
-        reload();
-        return new Promise<never>(() => undefined);
-      }
-      const release = k.release;
-      const base = options.base || new URL("/", location.href).href;
-      const modules = createModules(
-        { app: release.app, version, files: release.files, remoteEntry: release.entry },
-        (path) => files[path],
-        base,
-        options.env || browserEnv(),
-      );
-      const html = rewriteHtml(new TextDecoder().decode(files[release.entry]), release.entry, modules.urls);
-      page.running = version;
-      if ((await readBoot()).trial) watch(version);
-      (options.show || showDocument)(html);
+        const release = k.release;
+        const base = options.base || new URL("/", location.href).href;
+        const modules = createModules(
+          { app: release.app, version, files: release.files, remoteEntry: release.entry },
+          (path) => files[path],
+          base,
+          options.env || browserEnv(),
+        );
+        page.running = version;
+        if ((await readBoot()).trial) watch(version);
+        return rewriteHtml(new TextDecoder().decode(files[release.entry]), release.entry, modules.urls);
+      });
+      if (html === undefined) reload();
+      else (options.show || showDocument)(html);
       return new Promise<never>(() => undefined);
     },
   };

@@ -47,7 +47,7 @@ Each optional part is its own subpath, so an app pays only for what it imports:
 | `@js-stack/hot-update`               | the shell (host)                                  | about 6.4 KB on top of the `@js-stack/micro` host |
 | `@js-stack/hot-update/js-crypto`     | engines or pages without `crypto.subtle`          | about 2.1 KB more                                 |
 | `@js-stack/hot-update/tauri`         | a desktop or phone app's whole web bundle         | about 4.3 KB, alone (no micro host)               |
-| `@js-stack/hot-update/app-indexeddb` | IndexedDB when the app data folder cannot be used | about 4.8 KB more                                 |
+| `@js-stack/hot-update/app-indexeddb` | IndexedDB when the app data folder cannot be used | about 5.1 KB more                                 |
 | `@js-stack/hot-update/node`          | release scripts and the `hot-update` CLI (Node)   | not shipped to the browser                        |
 
 `pnpm size` in this repository measures the numbers above.
@@ -568,12 +568,16 @@ const updates = createAppUpdate({
   and 100 KB taken in one, one byte refused in another. So before a bundle is downloaded the store tries a
   write as large as the bundle (4 MB at most), and when that one or any later write fails (or the page has no
   IndexedDB) it goes on in localStorage, with no setting. The bundle that runs moves there too: it stays the
-  current one, and the one a failed update goes back to. **A bundle may then have at most 4 MB of files**
+  current one, and the one a failed update goes back to. Its copy in IndexedDB is deleted only once the one in
+  localStorage reads back as written. **A bundle may then have at most 4 MB of files**
   (4,194,304 bytes, as they are, not compressed): a larger one is refused before it is downloaded
   (`STORE_FAILED`), and the app stays on the bundle it has. A browser gives a page 10 MB of localStorage; the
   running bundle and the next one are there together and take up to 9 MB of it, so keep what the app itself
   stores there under 1 MB. Only those two are kept: when a new bundle is downloaded the others are
   deleted. With no room there either, the app starts and no bundle is kept.
+- **A slow launch has two stores in one page:** when the check answers after `boot()` stopped waiting for it,
+  the built-in page and the stored bundle it opened both store the new bundle. Their calls run one after
+  another, and the bundles move to localStorage once.
 - **Give each app its own `name` on webOS 4:** packaged apps share one IndexedDB area there, so two apps with
   the same database name would read each other's bundles.
 - **How a stored bundle runs:** the native side cannot serve it, so the built-in bundle's page
@@ -594,7 +598,7 @@ const updates = createAppUpdate({
   bundle all work as on the native side (the page's own timer does what the native watchdog does).
 - **CSP:** an app with a Content-Security-Policy needs `blob:` in `script-src`, and in `style-src`
   and `img-src` (or `default-src`) for the bundle's CSS and pictures; nothing more.
-- **Size:** about 4.8 KB gzipped on top of `./tauri`, with the loader; an app that does not import
+- **Size:** about 5.1 KB gzipped on top of `./tauri`, with the loader; an app that does not import
   it pays 0 bytes (the two optional hooks of `NativeBridge` it uses cost under 30 bytes).
 
 | Option         | Default                     | What                                                                                 |
