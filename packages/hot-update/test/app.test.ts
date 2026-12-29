@@ -283,7 +283,7 @@ describe("createAppUpdate", () => {
     const launch = await updates.boot();
     expect(launch).toMatchObject({ version: "1.0.0", source: "builtin" });
     release();
-    await new Promise((r) => setTimeout(r, 50));
+    for (let i = 0; i < 200 && updates.status().state !== "ready"; i++) await new Promise((r) => setTimeout(r, 10));
     expect(reloads).toBe(0);
     expect(t.native.calls).toEqual(["commit 1.2.0", "apply 1.2.0 next"]);
     expect(updates.status()).toEqual({ state: "ready", version: "1.2.0" });

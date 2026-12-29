@@ -118,13 +118,18 @@ both may store the same new bundle. So every call runs in one queue on the page-
 localStorage's record at every call (`held`) and never trusts what the store chose before; `keep` leaves the same bundle's
 files alone; and `fill` writes again, from the verified bytes `appIndexedDb` holds until `apply`, what the other store
 moved or dropped. A new call that reads and writes the launch record goes through `inTurn` too, and never calls it
-from inside a turn (it would wait for itself). localStorage takes bundles of at most `LOCAL_LIMIT` (4 MB of files), two
+from inside a turn (it would wait for itself). **IndexedDB may also never answer**, so nothing the launch needs waits
+behind a write: `state` reads the bundle to run right after the launch choice (`loaded`), and the page's second store
+takes its state from memory (`page.boot`, `page.stored`) and says `dev`, so its `boot()` does not wait again. Every call
+goes through `timed` (`storageTimeout`, five times that for `long` writes), aborts its transaction when late, and
+then fails the later calls of its kind at once. A silent write is a refusal; a silent read is not "nothing there" (`silent`,
+`unanswered`): that launch stores nothing, until the third in a row. A new IndexedDB call goes through `tx`. localStorage takes bundles of at most `LOCAL_LIMIT` (4 MB of files), two
 at a time. With nothing writable it has no area and the limit 0: the app starts and keeps nothing.
 `download` in `src/tauri.ts` waits for all its workers before `discard`: a file written after it would stay.
 On a real webOS 4 TV packaged apps share one IndexedDB area: delete only the databases of your own app's name. Apps with a CSP need `blob:` in `script-src`, `style-src` and `img-src`.
 
 Tests: `packages/hot-update/test/app.test.ts` (a fake native side and CDN), `test/app-indexeddb.test.ts`
-(`fake-indexeddb`, `limitedIdb(takes)` which refuses the writes `takes` says no to, a `fakeStorage()` with a quota, a fake `ModuleEnv`; "two stores in one page" runs every order of the two stores' calls and slow launches at random speeds; each launch is a new page: delete the page-wide state); the Rust choice has
+(`fake-indexeddb`, `limitedIdb(takes)` which refuses the writes `takes` says no to, a `fakeStorage()` with a quota, a fake `ModuleEnv`; "two stores in one page" runs every order of the two stores' calls and slow launches at random speeds, "when a call of IndexedDB never answers" makes each call of a launch silent in turn; each launch is a new page: delete the page-wide state); the Rust choice has
 unit tests (`cargo test` in `packages/hot-update/tauri`, about 1 GB of output: point
 `CARGO_TARGET_DIR` at a temp folder and delete it).
 

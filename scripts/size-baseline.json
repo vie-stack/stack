@@ -92,8 +92,8 @@
     "gzip": 23195
   },
   "hot-update-tauri-indexeddb": {
-    "min": 24506,
-    "gzip": 9428
+    "min": 25933,
+    "gzip": 9936
   },
   "image-url": {
     "min": 56635,

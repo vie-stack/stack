@@ -761,6 +761,7 @@ describe("two stores in one page, while the bundles move to localStorage", () =>
     const { storage, map } = fakeStorage();
     const open = (version = "1.0.0") =>
       appIndexedDb({
+        storageTimeout: 60_000,
         app: APP,
         version,
         native: null,
@@ -802,7 +803,7 @@ describe("two stores in one page, while the bundles move to localStorage", () =>
         expect(map.has(`js-stack-hot-update-app:files:1.1.0\n${f.path}`), `${what}: ${f.path}`).toBe(true);
       return state;
     };
-    return { installed, stored, check, idb, map };
+    return { installed, stored, check, open, idb, map };
   }
 
   const bytesOf = (r: ReturnType<typeof release>, f: { sha256: string; path: string }) =>
@@ -888,10 +889,10 @@ describe("two stores in one page, while the bundles move to localStorage", () =>
       const b = steps(p.stored, other);
       for (const who of order) await (who === "a" ? a : b).shift()!();
       newPage();
-      const state = await p.installed.state();
-      expect(state.active, order).toBe("1.1.0");
+      const state = await p.open().state();
+      expect(["1.2.0", "1.3.0"], order).toContain(state.active);
+      expect(state.previous, order).toBe("1.1.0");
       expect(state.stored, order).toContain("1.1.0");
-      expect(state.stored, order).toContain(state.pending);
     }
   }, 60_000);
 
@@ -951,4 +952,233 @@ describe("two stores in one page, while the bundles move to localStorage", () =>
       expect((await p.check(what)).active, what).toBe("1.2.0");
     }
   }, 60_000);
+});
+
+/*
+ * IndexedDB may also never answer: no success, no error. The app must start all the same, in time, and the
+ * bundles must be there at the next launch.
+ */
+describe("when a call of IndexedDB never answers", () => {
+  const files = { "big.bin": new Uint8Array(150_000).fill(7) };
+  const current = release("1.1.0", { files });
+  const next = release("1.2.0", { files });
+  const BOOT_TIMEOUT = 1500;
+
+  /** `idb` with the calls `mute` names (an open, or a transaction: its store, mode and place among all) never answered. */
+  function silence(idb: IDBFactory) {
+    const control = { calls: [] as string[], mute: (_call: string, _n: number) => false };
+    const silent = (call: string) => control.mute(call, control.calls.push(call));
+    const open = idb.open.bind(idb);
+    idb.open = (name, version) => {
+      if (silent("open")) return {} as IDBOpenDBRequest;
+      const req = open(name, version);
+      req.addEventListener("success", () => {
+        const db = req.result;
+        const transaction = db.transaction.bind(db);
+        db.transaction = (stores, mode) => {
+          if (!silent(`${mode} ${String(stores)}`)) return transaction(stores, mode);
+          const call = () => ({});
+          const store = { get: call, getAll: call, getAllKeys: call, put: call, delete: call };
+          return { objectStore: () => store, abort: () => undefined } as unknown as IDBTransaction;
+        };
+      });
+      return req;
+    };
+    return control;
+  }
+
+  /** An app that runs 1.1.0 from IndexedDB, and is offered 1.2.0. */
+  async function app(options: { room?: number; ready?: boolean } = {}) {
+    const times = { storageTimeout: 10, bootTimeout: BOOT_TIMEOUT, checkTimeout: 1 };
+    let room = Infinity;
+    const idb = limitedIdb((_key, bytes) => bytes <= room);
+    const control = silence(idb);
+    const { storage, map } = fakeStorage();
+    const seq = memoryStorage();
+    const page = (r: ReturnType<typeof release>, version = "1.0.0") => {
+      const native = appIndexedDb({
+        app: APP,
+        version,
+        native: null,
+        indexedDB: idb,
+        localStorage: storage,
+        storageTimeout: times.storageTimeout,
+        env: fakeEnv().env,
+        base: "https://app.test/",
+        show: () => undefined,
+        reload: () => undefined,
+        readyTimeout: 0,
+      });
+      const updates = createAppUpdate({
+        url: "https://cdn.test/updates/",
+        publicKeys: key.publicKeys,
+        crypto,
+        read: async (url) => {
+          await new Promise((done) => setTimeout(done, 5));
+          return r.read(url);
+        },
+        native,
+        storage: seq,
+        deviceId: "d",
+        app: APP,
+        bootTimeout: times.bootTimeout,
+        checkTimeout: times.checkTimeout,
+        reload: () => undefined,
+      });
+      return { native, updates };
+    };
+    /** Opens the app: what runs, "1.0.0" for the built-in bundle, and how long that took. */
+    const launch = async (r: ReturnType<typeof release>) => {
+      newPage();
+      const began = Date.now();
+      const opened = page(r);
+      const opens: { builtin?: string } = {};
+      void opened.updates.boot().then((l) => (opens.builtin = `${l.version} ${l.source}`));
+      while (!opens.builtin && !running() && Date.now() - began < BOOT_TIMEOUT * 2)
+        await new Promise((d) => setTimeout(d, 1));
+      return { ...opened, took: Date.now() - began, runs: running() || opens.builtin };
+    };
+    const ended = async (updates: { status(): { state: string } }) => {
+      const began = Date.now();
+      while (/idle|checking|downloading/.test(updates.status().state) && Date.now() - began < 5000)
+        await new Promise((d) => setTimeout(d, 2));
+      expect(updates.status().state).not.toMatch(/idle|checking|downloading/);
+    };
+    // The first launch may apply 1.1.0 at once, or keep it for the next.
+    await ended((await launch(current)).updates);
+    newPage();
+    if (options.ready !== false) {
+      const { native } = page(current);
+      await native.state();
+      await native.ready();
+    }
+    room = options.room === undefined ? Infinity : options.room;
+    control.calls.length = 0;
+    return { control, launch, page, ended, map, times };
+  }
+
+  /** A slow launch while 1.2.0 is offered: the page's two stores, and `markReady`. */
+  async function slowLaunch(a: Awaited<ReturnType<typeof app>>, what: string) {
+    const one = await a.launch(next);
+    expect(one.took, what).toBeLessThan(BOOT_TIMEOUT);
+    expect(["1.1.0", "1.0.0 builtin"], what).toContain(one.runs);
+    if (one.runs === "1.1.0") {
+      const began = Date.now();
+      const two = a.page(next, "1.1.0");
+      expect(await two.updates.boot(), what).toMatchObject({ version: "1.1.0", source: "stored" });
+      expect(Date.now() - began, what).toBeLessThan(BOOT_TIMEOUT);
+      await two.updates.markReady().catch(() => undefined);
+      await a.ended(two.updates);
+    }
+    await a.ended(one.updates);
+    return one;
+  }
+
+  /** The next launch, with IndexedDB well again: both what runs and 1.1.0 are there. */
+  async function nothingLost(a: Awaited<ReturnType<typeof app>>, what: string) {
+    a.control.mute = () => false;
+    const after = await a.launch(next);
+    expect(["1.1.0", "1.2.0"], what).toContain(after.runs);
+    expect((await after.native.state()).stored, what).toContain("1.1.0");
+    await a.ended(after.updates);
+  }
+
+  it.each([
+    ["one call", "room for both bundles", Infinity, false],
+    ["one call", "no room for the next bundle", 100_000, false],
+    ["every call from one on", "room for both bundles", Infinity, true],
+    ["every call from one on", "no room for the next bundle", 100_000, true],
+  ])(
+    "starts in time and loses no bundle, whichever is silent: %s, %s",
+    async (_which, _where, room, on) => {
+      const dry = await app({ room });
+      await slowLaunch(dry, "all answered");
+      const calls = dry.control.calls.slice();
+      // Every kind of call is among them.
+      for (const kind of ["open", "readonly boot", "readonly releases", "readonly files", "readwrite boot"])
+        expect(calls).toContain(kind);
+      expect(calls).toContain("readwrite releases");
+      expect(calls).toContain("readwrite files");
+      for (let n = 1; n <= calls.length; n++) {
+        const a = await app({ room });
+        a.control.mute = (_call, i) => (on ? i >= n : i === n);
+        const what = `call ${n} of ${calls.length}, ${calls[n - 1]}`;
+        await slowLaunch(a, what);
+        await nothingLost(a, what);
+      }
+    },
+    120_000,
+  );
+
+  it("starts the running bundle at once while the trial write of the next one is silent", async () => {
+    const a = await app();
+    let boots = 0;
+    // The first write to the boot store is the launch's one byte, the second the launch record.
+    a.control.mute = (call) => call === "readwrite boot" && ++boots === 3;
+    const one = await slowLaunch(a, "trial write");
+    expect(one.runs).toBe("1.1.0");
+    // No answer counts as no room: both are in localStorage.
+    expect(one.updates.status()).toEqual({ state: "ready", version: "1.2.0" });
+    expect(a.map.has("js-stack-hot-update-app:releases:1.1.0")).toBe(true);
+    await nothingLost(a, "trial write");
+  });
+
+  it("waits once, for `bootTimeout`, when the manifest is fast and the trial write outlasts it", async () => {
+    const a = await app();
+    Object.assign(a.times, { storageTimeout: 60_000, bootTimeout: 800, checkTimeout: 600 });
+    let boots = 0;
+    a.control.mute = (call) => call === "readwrite boot" && ++boots === 3;
+    const began = Date.now();
+    const one = await a.launch(next);
+    expect(one.runs).toBe("1.1.0");
+    expect(one.updates.status().state).toBe("downloading");
+    // The stored bundle's own boot() does not wait a second time, nor behind the other store's writes.
+    const two = a.page(next, "1.1.0");
+    expect(await two.updates.boot()).toMatchObject({ version: "1.1.0", source: "stored" });
+    expect(Date.now() - began).toBeLessThan(1500);
+  });
+
+  it("does not count launches where the files of a bundle on trial could not be read", async () => {
+    const a = await app({ ready: false });
+    for (let i = 0; i < 4; i++) {
+      a.control.mute = (call) => call === "readonly files";
+      const page = await a.launch(current);
+      expect(page.runs).toBe("1.0.0 builtin");
+      expect(page.updates.launch()).toEqual({ version: "1.0.0", source: "builtin", native: "1.0.0" });
+      // The built-in bundle's markReady does not end the trial of the other one.
+      await page.updates.markReady();
+      await a.ended(page.updates);
+    }
+    a.control.mute = () => false;
+    const page = await a.launch(current);
+    expect(page.runs).toBe("1.1.0");
+    expect((await page.native.state()).trial).toBe(true);
+  });
+
+  it("uses localStorage from the third launch in a row where nothing is answered", async () => {
+    const a = await app();
+    a.control.mute = () => true;
+    for (const state of ["error", "error", "ready"]) {
+      const page = await a.launch(next);
+      expect(page.runs).toBe("1.0.0 builtin");
+      expect(page.took).toBeLessThan(BOOT_TIMEOUT);
+      await a.ended(page.updates);
+      expect(page.updates.status()).toMatchObject(
+        state === "ready"
+          ? { state, version: "1.2.0" }
+          : { state, error: { code: "STORE_FAILED", message: expect.stringMatching(/IndexedDB does not answer/) } },
+      );
+    }
+    expect((await a.launch(next)).runs).toBe("1.2.0");
+  });
+
+  it("starts after a store update when the old bundles cannot be deleted", async () => {
+    const a = await app();
+    a.control.mute = (call) => call === "readwrite files" || call === "readwrite releases";
+    newPage();
+    const began = Date.now();
+    const launch = await a.page(current, "3.0.0").updates.boot();
+    expect(Date.now() - began).toBeLessThan(BOOT_TIMEOUT);
+    expect(launch).toMatchObject({ version: "3.0.0", source: "builtin", rolledBack: { reason: "native-changed" } });
+  });
 });

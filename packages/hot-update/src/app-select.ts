@@ -57,7 +57,11 @@ export interface NativeState {
   stored: string[];
   /** Set once, at the first launch after a rollback: which bundle was dropped and why. */
   rolledBack?: AppRollback | null;
-  /** The app runs on the dev server (`tvs run`): bundles are switched but the dev server is what shows. */
+  /**
+   * `boot()` starts the app at once and checks in the background. The app runs on the dev server (`tvs run`:
+   * bundles are switched but the dev server is what shows), or the page waited for the check already, before
+   * it opened the stored bundle that now boots (`./app-indexeddb`).
+   */
   dev?: boolean;
 }
 

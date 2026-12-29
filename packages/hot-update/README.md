@@ -47,7 +47,7 @@ Each optional part is its own subpath, so an app pays only for what it imports:
 | `@js-stack/hot-update`               | the shell (host)                                  | about 6.4 KB on top of the `@js-stack/micro` host |
 | `@js-stack/hot-update/js-crypto`     | engines or pages without `crypto.subtle`          | about 2.1 KB more                                 |
 | `@js-stack/hot-update/tauri`         | a desktop or phone app's whole web bundle         | about 4.3 KB, alone (no micro host)               |
-| `@js-stack/hot-update/app-indexeddb` | IndexedDB when the app data folder cannot be used | about 5.1 KB more                                 |
+| `@js-stack/hot-update/app-indexeddb` | IndexedDB when the app data folder cannot be used | about 5.6 KB more                                 |
 | `@js-stack/hot-update/node`          | release scripts and the `hot-update` CLI (Node)   | not shipped to the browser                        |
 
 `pnpm size` in this repository measures the numbers above.
@@ -577,7 +577,13 @@ const updates = createAppUpdate({
   deleted. With no room there either, the app starts and no bundle is kept.
 - **A slow launch has two stores in one page:** when the check answers after `boot()` stopped waiting for it,
   the built-in page and the stored bundle it opened both store the new bundle. Their calls run one after
-  another, and the bundles move to localStorage once.
+  another, and the bundles move to localStorage once. The launch waits for the check once: the stored bundle's
+  own `boot()` resolves at once, and its check goes on in the background.
+- **IndexedDB that never answers does not hold the launch.** Every call has a time limit (`storageTimeout`),
+  and the bundle to run is read before anything is written. A write with no answer counts as refused: the
+  bundles move to localStorage. When a read has none, that launch runs the built-in bundle and stores nothing
+  new, as a bundle may still be there; the next launch tries again, and from the third in a row with no answer
+  localStorage is used. Such a launch does not count against a bundle on trial.
 - **Give each app its own `name` on webOS 4:** packaged apps share one IndexedDB area there, so two apps with
   the same database name would read each other's bundles.
 - **How a stored bundle runs:** the native side cannot serve it, so the built-in bundle's page
@@ -598,20 +604,21 @@ const updates = createAppUpdate({
   bundle all work as on the native side (the page's own timer does what the native watchdog does).
 - **CSP:** an app with a Content-Security-Policy needs `blob:` in `script-src`, and in `style-src`
   and `img-src` (or `default-src`) for the bundle's CSS and pictures; nothing more.
-- **Size:** about 5.1 KB gzipped on top of `./tauri`, with the loader; an app that does not import
+- **Size:** about 5.6 KB gzipped on top of `./tauri`, with the loader; an app that does not import
   it pays 0 bytes (the two optional hooks of `NativeBridge` it uses cost under 30 bytes).
 
-| Option         | Default                     | What                                                                                 |
-| -------------- | --------------------------- | ------------------------------------------------------------------------------------ |
-| `app`          | (required)                  | The app id the bundles are signed for.                                               |
-| `version`      | (required)                  | The built-in bundle's version (the native one is used when it answers).              |
-| `native`       | `tauriBridge()`             | The native side tried first; `null` for IndexedDB only.                              |
-| `readyTimeout` | `15000`                     | Milliseconds a new bundle has to call `markReady()`.                                 |
-| `maxStarts`    | `2`                         | Launches without `markReady()` before a rollback.                                    |
-| `name`         | `"js-stack-hot-update-app"` | The database name, and the start of the localStorage keys.                           |
-| `indexedDB`    | the page's                  | The IndexedDB factory (tests pass `fake-indexeddb`).                                 |
-| `localStorage` | the page's                  | Keeps bundles of at most 4 MB where IndexedDB has no room for them; `null` for none. |
-| `reload`       | `location.reload()`         | Reloads the page after a rollback.                                                   |
+| Option           | Default                     | What                                                                                                                                                      |
+| ---------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app`            | (required)                  | The app id the bundles are signed for.                                                                                                                    |
+| `version`        | (required)                  | The built-in bundle's version (the native one is used when it answers).                                                                                   |
+| `native`         | `tauriBridge()`             | The native side tried first; `null` for IndexedDB only.                                                                                                   |
+| `readyTimeout`   | `15000`                     | Milliseconds a new bundle has to call `markReady()`.                                                                                                      |
+| `maxStarts`      | `2`                         | Launches without `markReady()` before a rollback.                                                                                                         |
+| `name`           | `"js-stack-hot-update-app"` | The database name, and the start of the localStorage keys.                                                                                                |
+| `indexedDB`      | the page's                  | The IndexedDB factory (tests pass `fake-indexeddb`).                                                                                                      |
+| `storageTimeout` | `2000`                      | Milliseconds IndexedDB has to answer a call; five times that to write a file. At launch two calls can wait that long: keep `bootTimeout` over twice this. |
+| `localStorage`   | the page's                  | Keeps bundles of at most 4 MB where IndexedDB has no room for them; `null` for none.                                                                      |
+| `reload`         | `location.reload()`         | Reloads the page after a rollback.                                                                                                                        |
 
 ## Storage
 
