@@ -9,8 +9,9 @@
  * - `BAD_FILE`: a file's size or SHA-256 differs from the manifest.
  * - `DOWNLOAD_FAILED`: the manifest or a file could not be fetched.
  * - `NO_CRYPTO`: the engine has no `crypto.subtle` and no fallback was given
- *   (`@js-stack/hot-update/js-crypto`).
- * - `STORE_FAILED`: IndexedDB failed (not available, full, or the database is broken).
+ *   (`@js-stack/hot-update/js-crypto`), or the fallback cannot run (no `BigInt`).
+ * - `STORE_FAILED`: the store failed (IndexedDB not available, full, or the database is broken), or
+ *   a bundle is too large for it.
  * - `LOAD_FAILED`: the files of a version could not be turned into modules (a file is missing, or
  *   the release has a static import cycle).
  * - `UNVERIFIED_LOAD`: something asked the federation runtime for a file of the release by URL

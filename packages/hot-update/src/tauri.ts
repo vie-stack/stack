@@ -40,9 +40,10 @@ export interface NativeBridge {
   keep?(release: AppChannelRelease): Promise<void>;
   /**
    * Called when `boot()` is about to resolve on this page's bundle: a store that runs its bundle in
-   * the page (in place of the built-in one) returns a promise that never resolves. Optional.
+   * the page (in place of the built-in one) returns a promise that never resolves, or resolves with this
+   * launch when that bundle could not be read and the page goes on with the built-in one. Optional.
    */
-  run?(): Promise<never> | undefined;
+  run?(): Promise<AppLaunch> | undefined;
 }
 
 interface TauriInternals {
@@ -276,6 +277,7 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
       if (native.keep) await native.keep(release);
       // A few files at a time: fast on a phone's network, without hundreds of requests at once.
       const queue = release.files.slice();
+      let failure: unknown;
       const worker = async () => {
         for (let f = queue.shift(); f; f = queue.shift()) {
           let bytes: Uint8Array;
@@ -287,6 +289,8 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
           if (bytes.length !== f.size || (await crypto!.sha256(bytes)) !== f.sha256) {
             throw err("BAD_FILE", `${f.path} of ${version} does not match its SHA-256 in the signed manifest.`);
           }
+          // Another file failed meanwhile: this one is not kept.
+          if (failure) return;
           try {
             await native.stage(version, f.path, bytes);
           } catch (error) {
@@ -296,7 +300,10 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
           set({ state: "downloading", version, done, total });
         }
       };
-      await Promise.all([worker(), worker(), worker(), worker()]);
+      const run = () => worker().catch((error) => (failure = failure || error));
+      // Every one of them, also after a failure: a file written after the bundle is dropped would stay.
+      await Promise.all([run(), run(), run(), run()]);
+      if (failure) throw failure;
       try {
         await native.commit(version, release.entry);
       } catch (error) {
@@ -375,11 +382,12 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
   }
 
   // The bundle this page runs, unless the store runs another in its place.
-  const start = () => (native.run && native.run()) || launched!;
+  const start = async () => (launched = (await (native.run && native.run())) || launched!);
 
   return {
     async boot() {
       if (launched) return launched;
+      const began = Date.now();
       const s = await readState();
       launched = {
         version: s.active || s.native,
@@ -399,14 +407,14 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
       }
       booting = true;
       // A timer that fires later resolves a promise already settled: nothing to clear.
-      const timeout = new Promise<"timeout">((resolve) => {
-        setTimeout(() => resolve("timeout"), bootTimeout);
+      const timeout = new Promise<void>((resolve) => {
+        setTimeout(resolve, bootTimeout - Date.now() + began);
         // The manifest is late: no wait for it (only a download keeps the app waiting).
-        setTimeout(() => current.state === "checking" && resolve("timeout"), checkTimeout);
+        setTimeout(() => current.state === "checking" && resolve(), checkTimeout);
       });
       const result = await Promise.race([check(() => booting), timeout]);
       booting = false;
-      if (result !== "timeout" && result.state === "applying") return new Promise<AppLaunch>(() => undefined);
+      if (result && result.state === "applying") return new Promise<AppLaunch>(() => undefined);
       return start();
     },
     check: () => check(),

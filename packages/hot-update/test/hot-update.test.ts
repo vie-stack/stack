@@ -305,6 +305,17 @@ describe("createHotUpdate", () => {
     expect(await launch(setup, tv, { crypto: jsCrypto }).version()).toBe("2.0.0");
   });
 
+  it("does not run a built-in copy whose signature it can check and is wrong", async () => {
+    const setup = releaseSetup();
+    const read = async (url: string) => {
+      const bytes = await setup.read(url);
+      if (!url.endsWith("/builtin.json")) return bytes;
+      return new TextEncoder().encode(new TextDecoder().decode(bytes).replace("1.0.0", "1.0.9"));
+    };
+    for (const crypto of [undefined, jsCrypto])
+      await expect(launch(setup, fakeTv(), { read, crypto }).version()).rejects.toThrow(/signature/);
+  });
+
   it("refuses a load by URL of a file of the release (createScript)", async () => {
     const setup = releaseSetup();
     const tv = fakeTv();

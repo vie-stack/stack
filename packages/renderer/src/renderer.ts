@@ -1473,8 +1473,11 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
       // 1:1, so as sharp as at scale 1); until then this one, scaled. Not past the GPU's largest texture.
       const vw = Math.round(w);
       const vh = Math.round(h);
+      // Nor when this one has the pixels already: an engine that cannot resize as it decodes (Chrome 53) gives
+      // the file's own size whatever is asked for, and would only upload the same picture again.
+      const enough = entry && (entry.rect.w >= vw ? fit === 1 || entry.rect.h >= vh : fit === 1 && entry.rect.h >= vh);
       const want =
-        resizeImages && inView && !st.hid && (vw > dw || vh > dh) && vw <= maxTexture && vh <= maxTexture
+        resizeImages && inView && !st.hid && !enough && (vw > dw || vh > dh) && vw <= maxTexture && vh <= maxTexture
           ? imageKeyFor(node._src, vw, vh, fit, 1)[0]
           : null;
       if (want !== st.variantKey) dropVariant(st, node);
@@ -1491,11 +1494,13 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
         }
         if (v) {
           entry = v;
-          // Texel on pixel only when it came at the drawn size (on one side at least: contain keeps
-          // the picture's shape). A file smaller than that is decoded at its own pixels (never
-          // larger), and is then stretched over the box as any image: drawn 1:1 it would show small
-          // in the middle of a zoomed picture, the box's fill around it.
-          variant = !sub && Math.max(v.rect.w - vw, v.rect.h - vh) >= -1;
+          // Texel on pixel only when it came at the drawn size (contain keeps the picture's shape: on its
+          // longer side). A file smaller than that is decoded at its own pixels (never larger), and one
+          // the engine cannot resize (Chrome 53) comes larger: both are fitted to the box as any image.
+          // Drawn 1:1, the first would show small in the middle of the box, the second past its edges.
+          const ow = v.rect.w - vw;
+          const oh = v.rect.h - vh;
+          variant = !sub && Math.abs(Math.max(ow, oh)) <= 1 && (fit === 1 || Math.min(ow, oh) >= -1);
         } else if (st.variantKey === null) {
           st.writtenPass = pass;
           settling.add(node);
