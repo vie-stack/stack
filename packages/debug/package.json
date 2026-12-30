@@ -1,0 +1,50 @@
+{
+  "name": "@js-stack/debug",
+  "version": "0.0.0",
+  "license": "AGPL-3.0-only",
+  "description": "Records what happened in a JavaScript app (input, navigation, console, errors, requests, long tasks) and turns it into one report an AI coding agent can act on: masked by default, bounded in memory, with a dev-only receiver for TVs and phones.",
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "bin"
+  ],
+  "bin": {
+    "js-stack-debug": "./bin/js-stack-debug.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./report": {
+      "types": "./dist/report.d.ts",
+      "import": "./dist/report.js"
+    },
+    "./export": {
+      "types": "./dist/export.d.ts",
+      "import": "./dist/export.js"
+    },
+    "./overlay": {
+      "types": "./dist/overlay.d.ts",
+      "import": "./dist/overlay.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "import": "./dist/node.js"
+    }
+  },
+  "scripts": {
+    "build": "rolldown -c rolldown.config.js && tsc -p tsconfig.build.json --emitDeclarationOnly",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@vie-stack/focus": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "happy-dom": "^20.0.0"
+  }
+}

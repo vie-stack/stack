@@ -1,6 +1,6 @@
 ---
 name: stack-testing
-description: How to test vie-stack - Vitest from source, @js-stack/micro tests on a real Module Federation instance with fake mini apps (fake-remote.ts), Solid helper tests with createRoot and createEffect, @js-stack/api tests on a fake fetch, @js-stack/player tests on happy-dom with fake YouTube and TikTok players, window.Hls, window.shaka and google.ima, @vie-stack/nativescript tests on a stand-in of the canvas polyfill's globals, a fake UIKit and mocked NativeScript modules, the focus engine and the renderer's CPU-side parts (layout, atlas, nodes, animation, virtual lists) and its DOM output on happy-dom, the browser check of the built example (scripts/example-check.mjs), and the renderer benchmark. Use when writing or fixing tests, or deciding what a change needs tested.
+description: How to test vie-stack - Vitest from source, @js-stack/micro tests on a real Module Federation instance with fake mini apps (fake-remote.ts), Solid helper tests with createRoot and createEffect, @js-stack/api tests on a fake fetch, @js-stack/player tests on happy-dom with fake YouTube and TikTok players, window.Hls, window.shaka and google.ima, @vie-stack/nativescript tests on a stand-in of the canvas polyfill's globals, a fake UIKit and mocked NativeScript modules, the focus engine and the renderer's CPU-side parts (layout, atlas, nodes, animation, virtual lists) and its DOM output on happy-dom, the browser check of the built example (scripts/example-check.mjs), @js-stack/debug tests on happy-dom and a real receiver, and the renderer benchmark. Use when writing or fixing tests, or deciding what a change needs tested.
 ---
 
 # Testing
@@ -126,6 +126,25 @@ JSON response. Pass the fake as the `fetch` option; nothing touches the network.
   roots after each test.
 - `node.test.ts`: the root entry and auth on Node's own `fetch` against a `node:http` server on
   a random port, with no fake.
+
+## Unit tests of @js-stack/debug
+
+`packages/debug/test/fixtures.ts`: `recorders()` makes started recorders and stops them after each test
+(their own `onFailure` calls must stay empty), `press`, `typeText` and `page` play a person on happy-dom,
+`eventsOf(recorder, type)` exports, `recording(events)` is a recording by hand for the report.
+
+- `recorder.test.ts`: every part (on happy-dom, with `fetch`, `XMLHttpRequest` and `PerformanceObserver`
+  replaced), typed text never kept, sources, limits, redaction, and `stop()`: property descriptors and
+  listeners as before. A new patch or listener is covered there.
+- `mask.test.ts`: what is masked and what must stay readable, as tables.
+- `report.test.ts`: the exact steps, and the size limit on a long recording.
+- `export.test.ts`: exports, `sendRecording` and the overlay's keys, on a fake `XMLHttpRequest`.
+- `receiver.test.ts`: a real server on a free port in a temp folder, with requests from other origins and
+  hosts, wrong codes and bodies too large.
+
+`scripts/debug-check.mjs` (`pnpm debug:check`, after `pnpm build`; in CI) plays the deliberate bug of
+`scripts/debug/app.ts` in headless Chrome, sends it with the overlay's keys to a receiver that wants a code,
+and reads `report.md` and `recording.json`. `--print` prints the report: read it after a change to it.
 
 ## Unit tests of @js-stack/player
 

@@ -61,6 +61,15 @@ Present the review in this order:
       in `launch`/`rollBack` of `src/app-indexeddb.ts` alike; `plain-hot-update-tauri` does not grow
       for the IndexedDB fallback.
 
+### Debug recordings (see `stack-debug`)
+
+- [ ] No typed text is kept, in memory either; what leaves goes through `redactRecording`; nothing is sent
+      but by `sendRecording`.
+- [ ] Every patch and listener has its undo and is in the restoring test; nothing of the recorder can throw
+      into the app.
+- [ ] A changed field of the recording raises `version`; the receiver still refuses strangers before it
+      reads a body.
+
 ### The tvs CLI (see `stack-cli`)
 
 - [ ] SDK tools run only through the `ToolRunner`; a new tool is a `ToolSpec` with a hint, and
@@ -83,7 +92,8 @@ Present the review in this order:
 
 - [ ] Each new behavior has a test that names it; errors assert `code` and the message.
 - [ ] `pnpm test`, `pnpm typecheck` pass; `pnpm example:check` passes when the example or the
-      preset changed, `pnpm subpixel:check` and `pnpm backdrop:check` when the renderer did.
+      preset changed, `pnpm subpixel:check` and `pnpm backdrop:check` when the renderer did, `pnpm debug:check` when
+      `@js-stack/debug` did.
 
 ### Docs and guidance
 

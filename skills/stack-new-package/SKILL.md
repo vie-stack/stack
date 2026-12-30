@@ -14,6 +14,8 @@ opt-in subpath with optional peers. `packages/renderer` shows a nested subpath
 (`@vie-stack/focus`, imported only as a type). `packages/player` shows interchangeable parts
 (providers) as sibling subpaths that never import each other, one plain size app per part, and
 tests that need a DOM (`// @vitest-environment happy-dom`, `happy-dom` in its devDependencies).
+`packages/debug` is a browser package with a Node-only receiver and CLI (`./node`, `bin/`) and a check of
+its own in a real browser (`scripts/debug-check.mjs`).
 `packages/cli` is a tool, not a library: a devDependency of apps with a tiny root entry (types and
 `defineConfig`), everything else in `./node` with a `bin/`; it has no size app, and the size check
 instead fails when any app holds a module of it.
