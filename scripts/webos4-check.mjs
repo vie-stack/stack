@@ -10,6 +10,8 @@
 // 3. The same where IndexedDB refuses a write over 20 KB: 2.0.0 runs from localStorage.
 // 4. A file changed on the CDN is refused (BAD_FILE) and 1.0.0 stays.
 // 5. Without hot-update (?direct), micro alone loads the plain script from its server.
+// 6. A version whose script throws: the built-in copy runs in the same launch.
+// 7. The app itself is updated to a newer built-in version, with no network: that one runs, not the kept one.
 //
 // Chrome is driven by its debugging protocol, so CHROME_PATH may be a real Chromium 53 (a window opens: it has
 // no headless mode). On a newer one the built-ins Chrome 53 lacks are taken away before the page's scripts
@@ -17,7 +19,7 @@
 //
 // Run `pnpm build` first. Chrome: CHROME_PATH, else the usual install paths.
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,7 +54,9 @@ const server = createServer((req, res) => {
   const path = new URL(req.url, "http://x").pathname;
   const file = path.startsWith("/direct/")
     ? join(work, "2.0.0", path.slice("/direct/".length))
-    : join(cdn, path.replace(/^\/(good|bad)\//, "/"));
+    : path.startsWith("/broken/")
+      ? join(work, "cdn-broken", path.slice("/broken/".length))
+      : join(cdn, path.replace(/^\/(good|bad)\//, "/"));
   if (!existsSync(file)) return void res.writeHead(404, { "access-control-allow-origin": "*" }).end();
   let data = readFileSync(file);
   if (req.url.startsWith("/bad/") && file.endsWith(".js")) {
@@ -172,10 +176,10 @@ async function open(url, scripts) {
       const text = await page.evaluate("document.body && document.body.innerText");
       throw new Error(`${what}: not after 15 s. ${errors.join("\n")}\nThe page:\n${text}`);
     },
-    async go() {
+    async go(to = url) {
       await send("Page.navigate", { url: "about:blank" });
       await page.until(`location.href === "about:blank"`, "a blank page");
-      await send("Page.navigate", { url });
+      await send("Page.navigate", { url: to });
       await page.until(`location.protocol === "file:" && document.body`, "the page");
     },
     async close() {
@@ -195,10 +199,7 @@ const has = (selector, text) =>
 
 /** Two starts of the app on one TV, and what is where after them. */
 async function update(name, noRoom) {
-  const page = await open(
-    pathToFileURL(join(app, "good/index.html")).href,
-    noRoom ? [OLD_ENGINE, NO_ROOM] : [OLD_ENGINE],
-  );
+  const page = await open(at("good"), noRoom ? [OLD_ENGINE, NO_ROOM] : [OLD_ENGINE]);
   try {
     await page.go();
     await page.until(shows(".hello .version", "v1.0.0"), `${name}: the built-in copy`);
@@ -241,7 +242,7 @@ async function direct() {
 }
 
 async function tamper() {
-  const page = await open(pathToFileURL(join(app, "bad/index.html")).href, [OLD_ENGINE]);
+  const page = await open(at("good", "?cdn=" + origin + "/bad/"), [OLD_ENGINE]);
   try {
     await page.go();
     await page.until(has("#update", "error BAD_FILE"), "a changed file");
@@ -253,9 +254,43 @@ async function tamper() {
   }
 }
 
+/** A version that throws and one kept from before a store update. */
+async function faults() {
+  const page = await open(at("good", "?cdn=" + origin + "/broken/"), [OLD_ENGINE]);
+  try {
+    await page.go();
+    await page.until(has("#update", "2.5.0 is ready"), "the version that throws: the download");
+    await page.go();
+    await page.until(shows(".hello .version", "v1.0.0"), "the built-in copy in place of the version that throws");
+    await page.until(shows("#ready", "yes"), "the built-in copy is ready");
+    check(
+      await page.evaluate(has("#launch", "Running hello 1.0.0 (built-in), rolled back from 2.5.0 (load-failed)")),
+      "a version whose script throws: the built-in copy runs in the same launch",
+    );
+    await page.evaluate(`document.querySelectorAll(".updates button")[1].click()`);
+    await page.until(has("#update", "rejected 2.5.0"), "a check after it");
+    check(true, "the version that throws is not taken again");
+    await page.go(at("good"));
+    await page.until(has("#update", "2.0.0 is ready"), "the version after the one that throws");
+    await page.go(at("good"));
+    await page.until(shows(".hello .version", "v2.0.0"), "the version after the one that throws runs");
+    await page.until(shows("#ready", "yes"), "it is ready");
+    await page.go(at("newer", "?cdn=" + origin + "/none/"));
+    await page.until(shows(".hello .version", "v3.0.0"), "the newer built-in version");
+    check(
+      await page.evaluate(has("#launch", "Running hello 3.0.0 (built-in)")),
+      "a newer built-in version runs in place of the kept one, with no network",
+    );
+  } finally {
+    await page.close();
+  }
+}
+
+let origin;
+const at = (name, query = "") => pathToFileURL(join(app, name, "index.html")).href + query;
 try {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const origin = `http://127.0.0.1:${server.address().port}`;
+  origin = `http://127.0.0.1:${server.address().port}`;
   process.env.EXAMPLE_PRESET = "webos4";
   const keys = generateKeys();
   const vite = (example, outDir, env, define = {}) =>
@@ -273,26 +308,41 @@ try {
     });
   // One after another: the federation plugin keeps its state in the process.
   for (const version of ["1.0.0", "2.0.0"]) await vite("hello", join(work, version), { VITE_HELLO_VERSION: version });
-  for (const name of ["good", "bad"])
-    await vite(
-      "host",
-      join(app, name),
-      {
-        VITE_WEBOS4: "1",
-        VITE_HOT_UPDATE_URL: `${origin}/${name}/`,
-        VITE_HELLO_MANIFEST: `${origin}/direct/mf-manifest.json`,
-      },
-      { __HOT_UPDATE_KEYS__: JSON.stringify({ check: keys.publicKey }) },
-    );
+  await vite(
+    "host",
+    join(app, "good"),
+    {
+      VITE_WEBOS4: "1",
+      VITE_HOT_UPDATE_URL: `${origin}/good/`,
+      VITE_HELLO_MANIFEST: `${origin}/direct/mf-manifest.json`,
+    },
+    { __HOT_UPDATE_KEYS__: JSON.stringify({ check: keys.publicKey }) },
+  );
+  // Two more versions of hello, from the text of 2.0.0: a newer one, and one that throws.
+  const copy = (version, change) => {
+    cpSync(join(work, "2.0.0"), join(work, version), { recursive: true });
+    const file = join(work, version, "remoteEntry.js");
+    const text = readFileSync(file, "utf8");
+    writeFileSync(file, change(text));
+    if (readFileSync(file, "utf8") === text) throw new Error(`${version} is the same as 2.0.0.`);
+  };
+  copy("3.0.0", (text) => text.split("2.0.0").join("3.0.0"));
+  copy("2.5.0", (text) => `throw new Error("broken");\n${text}`);
+  cpSync(join(app, "good"), join(app, "newer"), { recursive: true });
   const sign = { privateKey: keys.privateKey, keyId: "check" };
-  for (const name of ["good", "bad"])
+  for (const [name, version] of [
+    ["good", "1.0.0"],
+    ["newer", "3.0.0"],
+  ])
     buildRelease({
-      dir: join(work, "1.0.0"),
+      dir: join(work, version),
       out: join(app, name, "builtin/hello"),
-      version: "1.0.0",
+      version,
       channel: "builtin",
       ...sign,
     });
+  const broken = join(work, "cdn-broken");
+  buildRelease({ dir: join(work, "2.5.0"), out: broken, version: "2.5.0", channel: "production", ...sign });
   const { release } = buildRelease({
     dir: join(work, "2.0.0"),
     out: cdn,
@@ -317,7 +367,8 @@ try {
       check(calls.length === 0, `${file} calls no built-in Chrome 53 lacks (${calls.join(", ") || "none"})`);
     }
   }
-  await Promise.all([update("IndexedDB", false), update("no room in IndexedDB", true), tamper(), direct()]);
+  await Promise.all([update("IndexedDB", false), update("no room in IndexedDB", true), tamper()]);
+  await Promise.all([direct(), faults()]);
 } catch (error) {
   check(false, error.stack || String(error));
 } finally {

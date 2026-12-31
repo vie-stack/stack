@@ -11,6 +11,7 @@ import { scriptRemotes } from "@js-stack/hot-update/script";
 // - ?direct: load hello from its own server (http://localhost:5181) without hot-update.
 // - ?channel=production|beta|next|kill: the release channel to follow (see scripts/release.mjs).
 // - ?readyTimeout=<ms>: how long a stored version has to report ready (default 5000).
+// - ?cdn=<url>: another release folder (its manifests must be signed with the same key).
 // - ?jscrypto: verify with the JavaScript fallback instead of crypto.subtle.
 const params = new URLSearchParams(location.search);
 const direct = params.has("direct");
@@ -27,7 +28,7 @@ const [ready, setReady] = createSignal(false);
 // release from the CDN has been downloaded and verified; it then runs from the next start.
 const updates = createHotUpdate({
   app: "hello",
-  url: import.meta.env.VITE_HOT_UPDATE_URL || "http://localhost:5182/hello/",
+  url: params.get("cdn") || import.meta.env.VITE_HOT_UPDATE_URL || "http://localhost:5182/hello/",
   channel: params.get("channel") || "production",
   builtin: "./builtin/hello/",
   publicKeys: __HOT_UPDATE_KEYS__,
@@ -56,6 +57,8 @@ const host = createMicroHost({
 // The mini app reports that it works; hot-update then keeps this version as the last good one.
 const onReady = () => {
   setReady(true);
+  // A stored version whose code threw was replaced by the built-in one since the start.
+  setLaunch(updates.launch());
   if (!direct) updates.markReady();
 };
 

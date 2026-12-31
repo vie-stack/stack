@@ -7,6 +7,7 @@ import {
   rolloutBucket,
   type AppState,
 } from "@js-stack/hot-update";
+import { isBuiltinNewer } from "../src/select";
 
 const state = (over: Partial<AppState> = {}): AppState => ({ ...initialState("tv-1"), ...over });
 const all = () => true;
@@ -28,6 +29,34 @@ describe("decideLaunch (version selection)", () => {
     const d = decideLaunch(state({ active: "2.0.0", lastGood: "2.0.0" }), 2, all);
     expect(d.version).toBe("2.0.0");
     expect(d.rolledBack).toBeUndefined();
+  });
+
+  it("drops the stored versions a newer built-in one replaces", () => {
+    const s = state({ active: "2.0.0", lastGood: "1.1.0", pending: "3.0.0", failedStarts: 1, timedOut: true });
+    const d = decideLaunch(s, 2, all, "2.5.0");
+    expect(d).toMatchObject({ version: "3.0.0", state: { lastGood: null } });
+    expect(decideLaunch(s, 2, all, "3.0.0")).toMatchObject({
+      version: null,
+      state: { active: null, lastGood: null, pending: null, failedStarts: 0, timedOut: false },
+    });
+    expect(decideLaunch(s, 2, all, "3.0.0").rolledBack).toBeUndefined();
+  });
+
+  it("knows which built-in version takes the place of a stored one", () => {
+    const pairs = [
+      ["3", "2", true],
+      ["2.0.0", "2.0.0", true],
+      ["2.10.0", "2.9.0", true],
+      ["2.0.0", "2.0.0-rc.1", true],
+      ["2.0.0-rc.1", "2.0.0", false],
+      ["1.0.0", "2.0.0", false],
+      // No order: a commit's hash, and the built-in version of an app whose manifest cannot be read.
+      ["9f8e7d6", "1a2b3c4", false],
+      ["9f8e7d6", "9f8e7d6", true],
+      ["builtin", "2.0.0", false],
+    ] as const;
+    for (const [builtin, version, newer] of pairs)
+      expect([builtin, version, isBuiltinNewer(builtin, version)]).toEqual([builtin, version, newer]);
   });
 
   it("rolls back after maxFailedStarts launches without markReady, to the last good version", () => {

@@ -124,6 +124,43 @@ describe("scriptRemotes", () => {
     expect(globalThis).not.toHaveProperty("evil");
   });
 
+  it("a kept version whose code throws: the built-in copy runs in the same launch, and the version is bad", async () => {
+    for (const fault of ["run", "init", "get", "module"]) {
+      const setup = releaseSetup(undefined, (dir, version) =>
+        fakeScriptDist(dir, version, { fault: version === "2.0.0" ? fault : "" }),
+      );
+      setup.publish("2.0.0");
+      const store = storage();
+      await launch(setup, { store: store() }).updates.check();
+      const app = launch(setup, { store: store() });
+      expect(await app.updates.start()).toMatchObject({ version: "2.0.0", source: "stored" });
+      expect(await app.meta()).toMatchObject({ version: "1.0.0" });
+      expect(app.updates.launch()).toEqual({
+        version: "1.0.0",
+        source: "builtin",
+        rolledBack: { from: "2.0.0", to: null, reason: "load-failed" },
+      });
+      expect(app.updates.status()).toMatchObject({ state: "error", error: { code: "LOAD_FAILED" } });
+      await app.updates.markReady();
+      // It is not taken again, and not run at the next launch.
+      expect(await app.updates.check()).toEqual({ state: "rejected", version: "2.0.0" });
+      const next = launch(setup, { store: store() });
+      expect(await next.meta()).toMatchObject({ version: "1.0.0" });
+      expect(next.updates.launch()).toEqual({ version: "1.0.0", source: "builtin" });
+      setup.publish("2.0.1");
+      expect(await next.updates.check()).toEqual({ state: "ready", version: "2.0.1" });
+    }
+  });
+
+  it("a built-in copy whose code throws is the error of the load", async () => {
+    const setup = releaseSetup(undefined, (dir, version) => fakeScriptDist(dir, version, { fault: "run" }));
+    setup.publish("2.0.0");
+    const store = storage();
+    await launch(setup, { store: store() }).updates.check();
+    const app = launch(setup, { store: store() });
+    await expect(app.meta()).rejects.toThrow(/1\.0\.0.*set no federation container/);
+  });
+
   it("each kind of client refuses the other kind of release before it downloads a file", async () => {
     const modules = releaseSetup();
     const scripts = releaseSetup(undefined, fakeScriptDist);
