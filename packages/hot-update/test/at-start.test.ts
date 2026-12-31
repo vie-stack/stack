@@ -233,6 +233,24 @@ describe("createHotUpdateAtStart", () => {
     }
   });
 
+  it("a store that fails once keeps the version for the next launch", async () => {
+    const setup = releaseSetup();
+    const tv = fakeTv();
+    setup.publish("2.0.0");
+    const kept = launch(setup, tv);
+    expect(await kept.version()).toBe("2.0.0");
+    await kept.updates.markReady();
+    let fails = 1;
+    const store = tv.store();
+    const { getRelease } = store;
+    store.getRelease = (...args) => (fails-- > 0 ? Promise.reject(new Error("no answer")) : getRelease(...args));
+    const app = launch(setup, tv, { store });
+    expect(await app.version()).toBe("1.0.0");
+    expect(app.updates.launch()!.rolledBack!.reason).toBe("store-failed");
+    expect(await tv.store().getState("hello")).toMatchObject({ active: "2.0.0", bad: [], failedStarts: 0 });
+    expect(await launch(setup, tv).version()).toBe("2.0.0");
+  });
+
   it("a newer built-in version runs in place of the kept one", async () => {
     const setup = releaseSetup();
     const tv = fakeTv();

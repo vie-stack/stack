@@ -44,7 +44,7 @@ Each optional part is its own subpath, so an app pays only for what it imports:
 
 | Import                               | For                                               | Size (min+gzip)                                   |
 | ------------------------------------ | ------------------------------------------------- | ------------------------------------------------- |
-| `@js-stack/hot-update`               | the shell (host)                                  | about 7.0 KB on top of the `@js-stack/micro` host |
+| `@js-stack/hot-update`               | the shell (host)                                  | about 7.1 KB on top of the `@js-stack/micro` host |
 | `@js-stack/hot-update/js-crypto`     | engines or pages without `crypto.subtle`          | about 2.4 KB more                                 |
 | `@js-stack/hot-update/at-start`      | an update that runs in the launch that finds it   | about 0.5 KB more                                 |
 | `@js-stack/hot-update/script`        | mini apps built as plain scripts (webOS 4)        | about 0.3 KB more                                 |
@@ -374,17 +374,17 @@ On the docs site: https://vie-stack.github.io/hot-update/statuses
 
 `HotUpdateError` has a `code`, the `app` and the `cause`:
 
-| Code              | When                                                                                                                                                                                                             |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BAD_MANIFEST`    | The manifest is not JSON, has another `format` (also: a plain script release in an app without `scriptRemotes()`, or the other way round), misses a field, has an unsafe path, or is for another app or channel. |
-| `BAD_SIGNATURE`   | The signature does not match, or its key id is not in `publicKeys`.                                                                                                                                              |
-| `STALE`           | The manifest's `seq` is lower than one the device accepted on that channel (an old manifest served again).                                                                                                       |
-| `BAD_FILE`        | A file's size or SHA-256 differs from the manifest (on download, or at launch with `verifyOnLaunch`).                                                                                                            |
-| `DOWNLOAD_FAILED` | The manifest or a file did not load (offline, HTTP error, CORS).                                                                                                                                                 |
-| `NO_CRYPTO`       | No `crypto.subtle` and no `crypto` option. Updates are off; the built-in copy runs, its signature not checked.                                                                                                   |
-| `STORE_FAILED`    | IndexedDB failed (missing, full, broken). Updates are off; the built-in copy runs. In `./app-indexeddb`: a bundle could not be kept (over 4 MB in localStorage, or no room).                                     |
-| `LOAD_FAILED`     | A stored version could not be made into modules (a file missing from the store), or its code threw while it loaded. It is marked bad; the built-in copy runs in the same launch.                                 |
-| `UNVERIFIED_LOAD` | The federation runtime asked for a file of the release by URL (a script or a link) instead of from its verified bytes.                                                                                           |
+| Code              | When                                                                                                                                                                                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BAD_MANIFEST`    | The manifest is not JSON, has another `format` (also: a plain script release in an app without `scriptRemotes()`, or the other way round), misses a field, has an unsafe path, or is for another app or channel.                                    |
+| `BAD_SIGNATURE`   | The signature does not match, or its key id is not in `publicKeys`.                                                                                                                                                                                 |
+| `STALE`           | The manifest's `seq` is lower than one the device accepted on that channel (an old manifest served again).                                                                                                                                          |
+| `BAD_FILE`        | A file's size or SHA-256 differs from the manifest (on download, or at launch with `verifyOnLaunch`).                                                                                                                                               |
+| `DOWNLOAD_FAILED` | The manifest or a file did not load (offline, HTTP error, CORS).                                                                                                                                                                                    |
+| `NO_CRYPTO`       | No `crypto.subtle` and no `crypto` option. Updates are off; the built-in copy runs, its signature not checked.                                                                                                                                      |
+| `STORE_FAILED`    | IndexedDB failed (missing, full, broken). Updates are off; the built-in copy runs. When only the running version cannot be read, that is for this launch. In `./app-indexeddb`: a bundle could not be kept (over 4 MB in localStorage, or no room). |
+| `LOAD_FAILED`     | A stored version could not be made into modules, or its code threw while it loaded. It is marked bad; the built-in copy runs in the same launch.                                                                                                    |
+| `UNVERIFIED_LOAD` | The federation runtime asked for a file of the release by URL (a script or a link) instead of from its verified bytes.                                                                                                                              |
 
 When the mini app itself fails to load, the host's usual `MicroError` handling applies
 (`LOAD_FAILED`, the fallbacks of `@js-stack/micro`).
@@ -409,11 +409,16 @@ At each launch, before the mini app loads (`decideLaunch`, exported and pure):
 5. The launch of a stored version is counted until `markReady()`.
 
 At load, the stored version's manifest signature and every file's SHA-256 are checked again; if
-that fails (a corrupted store), the version is marked bad and the built-in copy runs in the same
+that fails (a changed or damaged copy), the version is marked bad and the built-in copy runs in the same
 launch. The same when its code throws while it loads: when the remote entry runs, in its `init()`, or
 when the `./entry` module does. `launch()` then gives the built-in version with `rolledBack.reason:
 "load-failed"` (what `start()` gave is from before), and no reload is needed. A version that loads and
 fails later (it never shows its first screen) is what `markReady()` is for.
+
+A store that does not give the version (IndexedDB does not answer, a file is missing) says nothing about the
+version. The built-in copy runs in that launch only (`rolledBack.reason: "store-failed"`), the version is not
+marked bad, and the next launch tries it again. After 3 such launches in a row it is dropped, and the next
+check downloads it again.
 
 A version marked bad is never activated or downloaded again on that device. Publish a fixed
 build under a new version.

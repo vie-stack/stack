@@ -59,7 +59,9 @@ Rules when changing it:
 - The built-in version is the floor: `isBuiltinNewer` drops stored versions that are not newer (`decideLaunch`),
   and `runCheck` takes a channel's version that is not newer as the built-in one. `open` wraps the container of a
   stored version: whatever throws in it while it loads goes to `fallBack`, which marks it bad and runs the
-  built-in one behind the same container.
+  built-in one behind the same container. Only a `BAD_*` error of `loadStored` or a script that throws marks a
+  version bad: a store that does not answer counts in `failedReads` (3 in a row drop the version, to be downloaded
+  again).
 - `HotUpdate.edit` is the one way for a subpath to change the state (`goBackToBuiltin` in `src/builtin.ts`): it runs
   after a running check, and gives the built-in version only while nothing was loaded.
 - `decideLaunch` stays pure (tests in `test/select.test.ts`); state changes outside it go through

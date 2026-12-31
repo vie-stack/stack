@@ -150,6 +150,9 @@ export interface HotUpdate {
   launch(): Launch | undefined;
 }
 
+/** Launches in a row a version may be unreadable in the store before it is downloaded again. */
+const MAX_FAILED_READS = 3;
+
 /** A federation container. */
 interface Container {
   init(...args: unknown[]): unknown;
@@ -357,35 +360,52 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
     const launch = await hot.start();
     if (launch.source === "stored") {
       try {
-        return await loadStored(launch.version);
+        const loaded = await loadStored(launch.version);
+        if (state && state.failedReads) {
+          state.failedReads = 0;
+          save();
+        }
+        return loaded;
       } catch (error) {
-        return fallBack(launch.version, error);
+        // Only what was read, and is wrong, says something about the version.
+        return fallBack(launch.version, error, !asError(error, "STORE_FAILED").code.startsWith("BAD_"));
       }
     }
     return loadBuiltin();
   }
 
-  // The stored version `from` cannot run: mark it bad and run the built-in one in this launch.
-  async function fallBack(from: string, error: unknown): Promise<Prepared> {
+  // The stored version `from` cannot run: the built-in one runs in this launch. It is marked bad, but when the
+  // store did not give it (`unread`): then the next launch tries again, and after a few it is dropped, to be
+  // downloaded again.
+  async function fallBack(from: string, error: unknown, unread?: boolean): Promise<Prepared> {
+    let drop = !unread;
     if (state) {
-      if (state.bad.indexOf(from) < 0) state.bad.push(from);
-      if (state.lastGood === from) state.lastGood = null;
-      if (state.active === from) {
-        state.active = state.lastGood;
-        state.failedStarts = 0;
-        state.timedOut = false;
+      if (unread) {
+        state.failedReads = (state.failedReads || 0) + 1;
+        // It did not start, so it did not fail to.
+        if (state.failedStarts) state.failedStarts--;
+        drop = state.failedReads >= MAX_FAILED_READS;
+      } else if (state.bad.indexOf(from) < 0) state.bad.push(from);
+      if (drop) {
+        if (state.lastGood === from) state.lastGood = null;
+        if (state.active === from) {
+          state.active = state.lastGood;
+          state.failedStarts = state.failedReads = 0;
+          state.timedOut = false;
+        }
       }
       await save();
     }
     if (timer) clearTimeout(timer);
     timer = undefined;
-    set({ state: "error", error: asError(error, "LOAD_FAILED") });
+    set({ state: "error", error: asError(error, unread ? "STORE_FAILED" : "LOAD_FAILED") });
     const next = await loadBuiltin();
     launched = {
       version: next.release.version,
       source: "builtin",
-      rolledBack: { from, to: null, reason: "load-failed" },
+      rolledBack: { from, to: null, reason: unread ? "store-failed" : "load-failed" },
     };
+    if (unread && drop) exclusive(collect).catch(() => undefined);
     return next;
   }
 
@@ -474,7 +494,9 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
   }
 
   async function runCheck(): Promise<HotUpdateStatus> {
-    const launch = await hot.start();
+    await hot.start();
+    // Not what `start` gave: the built-in one may have taken its place since.
+    const launch = launched!;
     if (!storeOk || !state) return current;
     set({ state: "checking" });
     let text: string;
@@ -534,7 +556,8 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
     await store.putRelease({ app, version: target, manifest: text });
     state.pending = target;
     await save();
-    await collect();
+    // What it could not clean up now goes another time: the version is stored.
+    await collect().catch(() => undefined);
     return set({ state: "ready", version: target });
   }
 
@@ -612,7 +635,8 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
       return checking;
     },
     async markReady() {
-      const launch = await hot.start();
+      await hot.start();
+      const launch = launched!;
       if (timer) clearTimeout(timer);
       timer = undefined;
       if (!state || launch.source !== "stored" || state.active !== launch.version) return;
@@ -623,7 +647,8 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
       await exclusive(collect).catch(() => undefined);
     },
     async edit(change) {
-      const launch = await hot.start();
+      await hot.start();
+      const launch = launched!;
       await exclusive(async () => {
         if (state) change(state, launch, preparing ? undefined : builtinVersion);
         await save();

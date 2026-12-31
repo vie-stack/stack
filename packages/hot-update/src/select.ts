@@ -16,6 +16,8 @@ export interface AppState {
   failedStarts: number;
   /** The last launch of `active` did not call `markReady` in time. */
   timedOut: boolean;
+  /** Launches in a row in which `active` could not be read from the store. It is not a bad version for that. */
+  failedReads?: number;
   /** The kill switch was on in the last manifest: run the built-in version. */
   killed: boolean;
   /** The highest `seq` accepted per channel. */
@@ -40,7 +42,7 @@ export function initialState(deviceId: string): AppState {
 }
 
 /** Why a launch went back from a stored version. */
-export type RollbackReason = "not-ready" | "failed-starts" | "load-failed" | "killed";
+export type RollbackReason = "not-ready" | "failed-starts" | "load-failed" | "store-failed" | "killed";
 
 /** What {@link decideLaunch} chose. */
 export interface LaunchDecision {
