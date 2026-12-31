@@ -25,11 +25,15 @@ export const USAGE = `hot-update: build, sign and check releases of a mini app o
 
   hot-update build --dir <built mini app> --out <release folder> --version <version>
                    [--channel <name>] [--rollout <0-100>] [--kill-switch] [--min-shell <version>]
-                   [--app <name>] [--files-dir <name>] [--key-id <id>] [--key-file <file>]
+                   [--app <name>] [--files-dir <name>] [--readable-names] [--channel-in-files]
+                   [--key-id <id>] [--key-file <file>]
       Hashes the built mini app, finds the links of its JavaScript and CSS, and writes
       <out>/files/<sha256>.<ext> and <out>/versions/<version>.json. With --channel it also signs
       <out>/<channel>.json. Upload <out> to any static host (keep the old files/).
       --files-dir names that folder of files (default "files"): the filesDir of createHotUpdate.
+      --readable-names names the files as the build did (hls-3aY0_cgp.js), with a short hash where
+      it put none (remoteEntry-1f0c2a9b.js). Installed apps need a version that reads such names.
+      --channel-in-files writes <channel>.json into the folder of files (also of publish, verify).
 
   hot-update build-app --dir <web build> --out <release folder> --version <version> --app <app id>
                        [--entry <page>] [--min-shell <native version>] [--channel <name>]
@@ -44,6 +48,7 @@ export const USAGE = `hot-update: build, sign and check releases of a mini app o
 
   hot-update publish --out <release folder> --channel <name> --version <version>
                      [--rollout <0-100>] [--kill-switch] [--key-id <id>] [--key-file <file>]
+                     [--files-dir <name>] [--channel-in-files]
       Signs a built version for a channel again: promote it, change its rollout, turn the
       kill switch on (--kill-switch) or off (without it), or point the channel back at an older
       version (a rollback; the manifest gets a higher seq, so devices take it).
@@ -54,7 +59,7 @@ export const USAGE = `hot-update: build, sign and check releases of a mini app o
       a hash for each inline script of --html (the shell's index.html: the legacy polyfills).
 
   hot-update verify --out <release folder> --channel <name> --public-key <file>
-                    [--files-dir <name>]
+                    [--files-dir <name>] [--channel-in-files]
       Checks the channel's signature with a public key file (from keygen) and every file's
       SHA-256 and size. Exits with 1 when something does not match.
 
@@ -74,6 +79,8 @@ export async function main(argv: string[], log = console.log, error = console.er
     options: {
       out: { type: "string" },
       "files-dir": { type: "string" },
+      "readable-names": { type: "boolean" },
+      "channel-in-files": { type: "boolean" },
       dir: { type: "string" },
       version: { type: "string" },
       channel: { type: "string" },
@@ -97,8 +104,14 @@ export async function main(argv: string[], log = console.log, error = console.er
     return v;
   };
   const filesDir = values["files-dir"];
-  if (filesDir !== undefined && command !== "build" && command !== "verify")
-    throw new Error(`--files-dir is for build and verify, not ${command}.`);
+  const channelInFiles = values["channel-in-files"];
+  for (const [name, commands] of [
+    ["files-dir", channelInFiles ? ["build", "verify", "publish"] : ["build", "verify"]],
+    ["channel-in-files", ["build", "verify", "publish"]],
+    ["readable-names", ["build"]],
+  ] as const)
+    if (values[name] !== undefined && (commands as readonly string[]).indexOf(command) < 0)
+      throw new Error(`--${name} is for ${commands.join(" and ")}, not ${command}.`);
   const folder = filesFolder(filesDir);
   const keyId = values["key-id"] || process.env.HOT_UPDATE_KEY_ID || "default";
   const rollout = values.rollout === undefined ? undefined : Number(values.rollout);
@@ -118,6 +131,8 @@ export async function main(argv: string[], log = console.log, error = console.er
       version: required("version"),
       app: values.app,
       filesDir,
+      readableNames: values["readable-names"],
+      channelInFiles,
       minShell: values["min-shell"],
       channel,
       rollout,
@@ -168,6 +183,8 @@ export async function main(argv: string[], log = console.log, error = console.er
     const channel = required("channel");
     publishChannel({
       out: required("out"),
+      filesDir,
+      channelInFiles,
       channel,
       version: required("version"),
       rollout,
@@ -188,7 +205,7 @@ export async function main(argv: string[], log = console.log, error = console.er
     const out = required("out");
     const channel = required("channel");
     const keyFile = JSON.parse(readFileSync(required("public-key"), "utf8")) as { keyId: string; jwk: PublicKeyJwk };
-    const text = readFileSync(join(out, `${channel}.json`), "utf8");
+    const text = readFileSync(join(out, channelInFiles ? folder : "", `${channel}.json`), "utf8");
     const envelope = JSON.parse(text);
     const app = JSON.parse(envelope.payload).app;
     const crypto = webCrypto();

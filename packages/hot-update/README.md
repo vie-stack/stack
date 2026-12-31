@@ -607,15 +607,17 @@ On the docs site: https://vie-stack.github.io/hot-update/releases#the-cli
 hot-update keygen  --out <dir> [--key-id <id>]
 hot-update build   --dir <built mini app> --out <release folder> --version <v>
                    [--channel <name>] [--rollout <0-100>] [--kill-switch] [--min-shell <v>]
-                   [--app <name>] [--files-dir <name>] [--key-id <id>] [--key-file <file>]
+                   [--app <name>] [--files-dir <name>] [--readable-names] [--channel-in-files]
+                   [--key-id <id>] [--key-file <file>]
 hot-update publish --out <release folder> --channel <name> --version <v>
                    [--rollout <0-100>] [--kill-switch] [--key-id <id>] [--key-file <file>]
+                   [--files-dir <name>] [--channel-in-files]
 hot-update build-app --dir <web build> --out <release folder> --version <v> --app <app id>
                    [--entry <page>] [--min-shell <v>] [--channel <name>] [--rollout <0-100>]
                    [--kill-switch] [--key-id <id>] [--key-file <file>]
 hot-update public-key [--key-id <id>] [--key-file <file>]
 hot-update verify  --out <release folder> --channel <name> --public-key <file>
-                   [--files-dir <name>]
+                   [--files-dir <name>] [--channel-in-files]
 hot-update csp     --cdn <origin> [--html <built index.html>] [--cached-scripts]
 ```
 
@@ -632,6 +634,25 @@ the built-in copy alike, and give the same name to `createHotUpdate({ filesDir }
 and to `hot-update verify --files-dir`. It is one folder name of letters, digits, `.`, `_` and `-`. The name is not in
 the manifest: to an app with another one the files are missing (`DOWNLOAD_FAILED`), so the version it has runs on, and
 the new one is not marked bad. Whole-bundle releases (`build-app`) always use `files/`.
+
+**Readable file names:** build with `--readable-names` (`readableNames: true` of `buildRelease`), and each file keeps
+the last part of the path the build gave it: `files/hls-3aY0_cgp.js`. A file with no content hash in its name gets the
+first 8 characters of its SHA-256 (`remoteEntry-1f0c2a9b.js`); so does one whose hash could be a word or a number, and
+one whose name another content has in the folder already. The name is in the signed manifest. The CLI does not build
+or sign, and an app refuses (`BAD_MANIFEST`), a name that is not one plain file name (a slash, a backslash, `..`, a
+query, a scheme, an empty one) and one that two contents share, upper and lower case taken as the same.
+
+Every check still goes by the whole SHA-256, and so does the store of the device: the same content under another name
+is not downloaded again. It works with one script and with `split`, with `filesDir`, with `cachedScripts` and for the
+built-in copy, and `verify` needs no option for it. **An installed app reads the names only from the version of this
+package that has them on**: an older one looks for `files/<sha256>.<ext>`, stays on the version it has
+(`DOWNLOAD_FAILED`), and does not mark the new one bad. Ship the app first, then build with the option. Releases
+without names work as before. Whole-bundle releases (`build-app`) have no such option.
+
+**The channel manifest inside the files folder:** with `--channel-in-files` (`channelInFiles`), `build`, `publish` and
+`verify` have it at `<out>/<files folder>/<channel>.json` (`static/production.json` with `--files-dir static`), for a
+host that serves that folder alone. `createHotUpdate` still reads `<url><channel>.json`, beside that folder: the host
+has to map that address to the file. Cache it for a short time only, unlike the files around it.
 
 Serve it with **CORS** (`Access-Control-Allow-Origin`) for the shell's origin (`file://` and
 packaged apps send `Origin: null`; `*` is simplest, the files are public). The same functions

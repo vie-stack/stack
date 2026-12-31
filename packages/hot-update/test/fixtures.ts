@@ -117,6 +117,7 @@ export function releaseSetup(
   dist: (dir: string, version: string, o?: { solid?: string }) => void = fakeDist,
   builtin = "1.0.0",
   filesDir?: string,
+  readableNames?: boolean,
 ) {
   const root = tempDir();
   const builtinDir = join(root, "app/builtin/hello");
@@ -132,7 +133,7 @@ export function releaseSetup(
     rmSync(builtinDir, { recursive: true, force: true });
     dist(join(src, "builtin-" + version), version);
     const dir = join(src, "builtin-" + version);
-    buildRelease({ dir, out: builtinDir, version, channel: "builtin", filesDir, ...sign });
+    buildRelease({ dir, out: builtinDir, version, channel: "builtin", filesDir, readableNames, ...sign });
   }
   pack(builtin);
 
@@ -151,7 +152,8 @@ export function releaseSetup(
     ) {
       if (!built[version]) {
         dist(join(src, version), version, { solid: opts.solid });
-        buildRelease({ dir: join(src, version), out: cdnDir, version, minShell: opts.minShell, filesDir });
+        const more = { minShell: opts.minShell, filesDir, readableNames };
+        buildRelease({ dir: join(src, version), out: cdnDir, version, ...more });
         built[version] = true;
       }
       return publishChannel({

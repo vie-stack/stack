@@ -624,7 +624,14 @@ try {
     ["3.0.0-split", join(work, "split3"), "3.0.0", "production"],
     ["4.0.0", join(work, "splitone"), "4.0.0", "production"],
   ]) {
-    buildRelease({ dir: join(work, dir), out, version, channel, ...sign });
+    // Two of them with the names the build gave the files, the others by SHA-256.
+    const readableNames = version === "2.0.0" || version === "3.0.0";
+    const { release } = buildRelease({ dir: join(work, dir), out, version, channel, readableNames, ...sign });
+    if (readableNames)
+      check(
+        release.files.every((f) => f.name),
+        `${version}: the files have readable names`,
+      );
     // A channel's number is the time.
     await sleep(5);
   }

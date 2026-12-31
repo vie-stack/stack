@@ -124,8 +124,8 @@ export function filesFolder(name = "files"): string {
   return name + "/";
 }
 
-/** The file name a release file has on the CDN, under `files/`: its SHA-256 and the extension of its path. */
-export function storedName(file: { path: string; sha256: string }): string {
+/** The file name a release file has under `files/` by default: its SHA-256 and the extension of its path. */
+export function hashName(file: { path: string; sha256: string }): string {
   const m = /\.[A-Za-z0-9]{1,8}$/.exec(file.path);
   return file.sha256 + (m ? m[0].toLowerCase() : "");
 }

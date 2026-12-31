@@ -241,6 +241,37 @@ describe("a mini app of several plain scripts", () => {
     expect((await launch(setup, { store: tv.store() }).meta()).version).toBe("3.0.0");
   });
 
+  it("downloads the files by the names in the manifest, and none again that it has under another name", async () => {
+    const tv = fakeTv();
+    const byHash = releaseSetup(undefined, dist);
+    byHash.publish("2.0.0");
+    expect(await launch(byHash, { store: tv.store() }).updates.check()).toEqual({ state: "ready", version: "2.0.0" });
+    const setup = releaseSetup(byHash.key, dist, undefined, "static", true);
+    const over = () => ({ store: tv.store(), filesDir: "static" });
+    // A built-in copy with such names runs too.
+    expect((await launch(setup, { ...over(), store: fakeTv().store() }).meta()).version).toBe("1.0.0");
+    setup.publish("3.0.0");
+    setup.reads.length = 0;
+    const next = launch(setup, over());
+    expect((await next.meta()).version).toBe("2.0.0");
+    expect(await next.updates.check()).toEqual({ state: "ready", version: "3.0.0" });
+    const got = setup.reads.filter((u) => u.startsWith(setup.cdnUrl + "static/")).map((u) => u.split("/static/")[1]);
+    const names = (v: string) =>
+      JSON.parse(readFileSync(join(setup.cdnDir, `versions/${v}.json`), "utf8")).files as Record<string, string>[];
+    const had = JSON.parse(readFileSync(join(byHash.cdnDir, "versions/2.0.0.json"), "utf8")).files.map(
+      (f: { sha256: string }) => f.sha256,
+    );
+    expect(got.sort()).toEqual(
+      names("3.0.0")
+        .flatMap((f) => (had.includes(f.sha256) ? [] : [f.name]))
+        .sort(),
+    );
+    expect(got.some((n) => /^lazy-[\w-]{8}(-[0-9a-f]{8})?\.js$/.test(n))).toBe(true);
+    expect(got.some((n) => n.startsWith("libs-"))).toBe(false);
+    expect((await launch(setup, over()).meta()).version).toBe("3.0.0");
+    expect((await page().lazyPart!()).lazy).toBe("lib 3.0.0");
+  });
+
   it("works with another folder name, which verify checks too", async () => {
     const setup = releaseSetup(undefined, dist, undefined, "bundle");
     const tv = fakeTv();

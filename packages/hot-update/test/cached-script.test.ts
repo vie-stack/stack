@@ -166,6 +166,38 @@ describe("cachedScripts", () => {
     expect(() => cachedScripts(options({ filesDir: "../x" }))).toThrow(/is not a plain folder name/);
   });
 
+  it("runs a file with a readable name from its URL; damaged bytes under it never run, and are asked for again", async () => {
+    setup = releaseSetup(undefined, fakeScriptDist, undefined, undefined, true);
+    setup.publish("2.0.0");
+    const { files } = JSON.parse(readFileSync(join(setup.cdnDir, "versions/2.0.0.json"), "utf8"));
+    const url = `${setup.cdnUrl}files/${files.find((f: { path: string }) => f.path === "remoteEntry.js").name}`;
+    expect(url).toMatch(/\/remoteEntry-[0-9a-f]{8}\.js$/);
+    const tv = await downloaded();
+    expect((await launch(tv)).ran).toEqual(["https"]);
+    expect(tags[0].src).toBe(url);
+
+    localStorage.clear();
+    cached.clear();
+    const good = setup.read;
+    const asked: string[] = [];
+    setup.read = async (u) => {
+      asked.push(u);
+      return u === url ? new TextEncoder().encode("self.evil = 1;") : good(u);
+    };
+    const other = await downloaded();
+    expect(asked.some((u) => u.startsWith(url + "?fresh"))).toBe(true);
+    // Still damaged there: the stored copy runs, whatever the HTTP cache has.
+    for (let n = 0; n < 2; n++) {
+      expect((await launch(other)).ran).toEqual(["blob"]);
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    setup.read = good;
+    expect((await launch(other)).ran).toEqual(["blob"]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect((await launch(other)).ran).toEqual(["https"]);
+    expect(globalThis).not.toHaveProperty("evil");
+  });
+
   it("runs the stored copy when the HTTP cache has other bytes, nothing, or is slow, and asks for it again", async () => {
     const tv = await downloaded();
     const { url } = entry("2.0.0");
