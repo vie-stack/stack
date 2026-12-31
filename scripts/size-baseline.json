@@ -100,8 +100,8 @@
     "gzip": 21323
   },
   "js-crypto": {
-    "min": 26155,
-    "gzip": 10480
+    "min": 26990,
+    "gzip": 10841
   },
   "player-ima": {
     "min": 10121,
@@ -170,5 +170,9 @@
   "hot-update-script": {
     "min": 23118,
     "gzip": 8703
+  },
+  "hot-update-at-start": {
+    "min": 24031,
+    "gzip": 8960
   }
 }

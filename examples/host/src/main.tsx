@@ -3,6 +3,7 @@ import { render } from "@solidjs/web";
 import { createMicroHost, type MicroError, type MicroPlugin } from "@js-stack/micro";
 import { MiniApp } from "@js-stack/micro/solid";
 import { createHotUpdate, webCrypto, type HotUpdateStatus, type Launch } from "@js-stack/hot-update";
+import { createHotUpdateAtStart } from "@js-stack/hot-update/at-start";
 import { jsCrypto } from "@js-stack/hot-update/js-crypto";
 import { localStorageFallback } from "@js-stack/hot-update/local-storage";
 import { scriptRemotes } from "@js-stack/hot-update/script";
@@ -11,6 +12,7 @@ import { scriptRemotes } from "@js-stack/hot-update/script";
 // - ?direct: load hello from its own server (http://localhost:5181) without hot-update.
 // - ?channel=production|beta|next|kill: the release channel to follow (see scripts/release.mjs).
 // - ?readyTimeout=<ms>: how long a stored version has to report ready (default 5000).
+// - ?atstart[=<ms>]: take an update during the start, waiting that long for it (default 5000).
 // - ?jscrypto: verify with the JavaScript fallback instead of crypto.subtle.
 const params = new URLSearchParams(location.search);
 const direct = params.has("direct");
@@ -24,8 +26,10 @@ const [launch, setLaunch] = createSignal<Launch>();
 const [ready, setReady] = createSignal(false);
 
 // Hot updates of hello: the built-in copy (1.0.0, shipped in this app's dist/builtin) runs until a
-// release from the CDN has been downloaded and verified; it then runs from the next start.
-const updates = createHotUpdate({
+// release from the CDN has been downloaded and verified; it then runs from the next start, or with
+// ?atstart from this one when it is there in time.
+const create = params.has("atstart") ? createHotUpdateAtStart : createHotUpdate;
+const updates = create({
   app: "hello",
   url: import.meta.env.VITE_HOT_UPDATE_URL || "http://localhost:5182/hello/",
   channel: params.get("channel") || "production",
@@ -36,6 +40,7 @@ const updates = createHotUpdate({
   readyTimeout: Number(params.get("readyTimeout") || 5000),
   crypto: params.has("jscrypto") ? jsCrypto : webCrypto() || jsCrypto,
   onStatus: setStatus,
+  ...(params.has("atstart") ? { startTimeout: Number(params.get("atstart") || 5000) } : {}),
   ...(webos4 ? { moduleEnv: scriptRemotes(), store: localStorageFallback() } : {}),
 });
 if (!direct) updates.start().then(setLaunch);
@@ -69,6 +74,7 @@ function describe(s: HotUpdateStatus): string {
       return `${s.version} needs a store update${s.reason.minShell ? ` (shell ${s.reason.minShell})` : ""}`;
     case "error":
       return `error ${s.error.code}: ${s.error.message}`;
+    case "applying":
     case "up-to-date":
     case "not-in-rollout":
     case "rejected":

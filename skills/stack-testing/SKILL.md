@@ -243,8 +243,9 @@ same plugin as the build (`domStyles` from `packages/renderer/dom-stylex.js`, in
 
 `scripts/webos4-check.mjs` (`pnpm webos4:check`, after `pnpm build`; in CI; a few seconds) builds hello and the
 host with `EXAMPLE_PRESET=webos4` into a temp folder, checks that every script parses as ES2016 and names no
-built-in Chrome 53 lacks, and opens the host from `file:` in three profiles (three TVs): an update kept in
-IndexedDB, one where IndexedDB refuses writes, and a changed file. A current Chrome loses the newer built-ins
+built-in Chrome 53 lacks, and opens the host from `file:`, each case in a profile (a TV) of its own: an update
+kept in IndexedDB, one where IndexedDB refuses writes, a changed file, an update taken during the start
+(`?atstart`, in time and from a slow CDN), and a page with no `crypto.subtle` nor `BigInt`. A current Chrome loses the newer built-ins
 first (`OLD_ENGINE`). Playwright cannot drive a Chromium 53, so the script speaks the debugging protocol itself:
 
 ```bash

@@ -1,9 +1,7 @@
 // The JavaScript crypto fallback, for engines or pages without crypto.subtle:
-// import { jsCrypto } from "@js-stack/hot-update/js-crypto". The signature check needs BigInt (Chromium
-// 67 and newer); importing this file does not, so an older engine with crypto.subtle may import it.
+// import { jsCrypto } from "@js-stack/hot-update/js-crypto". It needs no BigInt, so it runs on Chrome 53 too.
 import type { HotCrypto } from "./crypto";
 import { fromBase64Url, toHex } from "./crypto";
-import { HotUpdateError } from "./errors";
 import type { PublicKeyJwk } from "./signed-types";
 
 const K = [
@@ -71,151 +69,201 @@ export function sha256(data: Uint8Array): Uint8Array {
   return out;
 }
 
-// P-256 (secp256r1): y^2 = x^3 - 3x + b over the prime field P, group order N, base point G.
-// Set by `constants()` at the first check, not when the module is read: an engine without BigInt
-// (Chrome 53) must be able to import it.
-let P: bigint;
-let N: bigint;
-let B: bigint;
-let GX: bigint;
-let GY: bigint;
-let ZERO: bigint;
-let ONE: bigint;
-let TWO: bigint;
-let THREE: bigint;
-let FOUR: bigint;
-let EIGHT: bigint;
+// 256-bit numbers are 11 limbs of 24 bits, the lowest first: a product of two limbs and what is added to it
+// stays below 2^53, so plain numbers hold it exactly, on every engine (no BigInt, which Chrome 53 lacks).
+type Num = number[];
+const L = 11;
+const BASE = 0x1000000;
+const LOW = 0xffffff;
 
-/** Makes the constants above once. Throws `NO_CRYPTO` where the engine has no `BigInt`. */
-function constants(): void {
-  if (P) return;
-  if (typeof BigInt === "undefined") {
-    throw new HotUpdateError(
-      "NO_CRYPTO",
-      "The signature cannot be checked: this engine has no BigInt, which jsCrypto needs (Chromium 67 and newer). " +
-        "Pass crypto: webCrypto() || jsCrypto, so that crypto.subtle is used where there is one.",
-    );
+/** The number in up to 32 bytes, the highest first. */
+function fromBytes(b: Uint8Array): Num {
+  const out: Num = [];
+  for (let i = 0; i < L; i++) {
+    const at = b.length - 1 - 3 * i;
+    out.push(b[at] | (b[at - 1] << 8) | (b[at - 2] << 16));
   }
-  N = BigInt("0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551");
-  B = BigInt("0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b");
-  GX = BigInt("0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296");
-  GY = BigInt("0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5");
-  ZERO = BigInt(0);
-  ONE = BigInt(1);
-  TWO = BigInt(2);
-  THREE = BigInt(3);
-  FOUR = BigInt(4);
-  EIGHT = BigInt(8);
-  P = BigInt("0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff");
+  return out;
 }
 
-// A point in Jacobian coordinates (X/Z^2, Y/Z^3); Z = 0 is the point at infinity.
-type Point = [bigint, bigint, bigint];
+const fromHex = (hex: string): Num => fromBytes(new Uint8Array(hex.match(/../g)!.map((h) => parseInt(h, 16))));
 
-const mod = (a: bigint, m: bigint) => {
-  const r = a % m;
-  return r < ZERO ? r + m : r;
-};
+function isLess(a: Num, b: Num): boolean {
+  for (let i = L - 1; i >= 0; i--) if (a[i] !== b[i]) return a[i] < b[i];
+  return false;
+}
 
-// a^-1 mod m, by the extended Euclidean algorithm.
-function inverse(a: bigint, m: bigint): bigint {
-  let r0 = mod(a, m);
-  let r1 = m;
-  let x0 = ONE;
-  let x1 = ZERO;
-  while (r1 !== ZERO) {
-    const q = r0 / r1;
-    [r0, r1] = [r1, r0 - q * r1];
-    [x0, x1] = [x1, x0 - q * x1];
+const isZero = (a: Num) => a.every((limb) => !limb);
+const equal = (a: Num, b: Num) => a.every((limb, i) => limb === b[i]);
+
+/** `a + sign * b`, with what is left over the highest limb dropped. */
+function combine(a: Num, b: Num, sign: number): Num {
+  const out: Num = [];
+  let carry = 0;
+  for (let i = 0; i < L; i++) {
+    const v = a[i] + sign * b[i] + carry;
+    out.push(v & LOW);
+    carry = v >> 24;
   }
-  return mod(x0, m);
+  return out;
 }
 
-function double([x, y, z]: Point): Point {
-  if (y === ZERO || z === ZERO) return [ZERO, ONE, ZERO];
-  const yy = mod(y * y, P);
-  const s = mod(FOUR * x * yy, P);
-  const zz = mod(z * z, P);
-  const m = mod(THREE * (x - zz) * (x + zz), P);
-  const x3 = mod(m * m - TWO * s, P);
-  const y3 = mod(m * (s - x3) - EIGHT * yy * yy, P);
-  const z3 = mod(TWO * y * z, P);
-  return [x3, y3, z3];
-}
-
-function add(p: Point, q: Point): Point {
-  if (p[2] === ZERO) return q;
-  if (q[2] === ZERO) return p;
-  const z1z1 = mod(p[2] * p[2], P);
-  const z2z2 = mod(q[2] * q[2], P);
-  const u1 = mod(p[0] * z2z2, P);
-  const u2 = mod(q[0] * z1z1, P);
-  const s1 = mod(p[1] * q[2] * z2z2, P);
-  const s2 = mod(q[1] * p[2] * z1z1, P);
-  if (u1 === u2) return s1 === s2 ? double(p) : [ZERO, ONE, ZERO];
-  const h = mod(u2 - u1, P);
-  const r = mod(s2 - s1, P);
-  const hh = mod(h * h, P);
-  const hhh = mod(h * hh, P);
-  const v = mod(u1 * hh, P);
-  const x3 = mod(r * r - hhh - TWO * v, P);
-  const y3 = mod(r * (v - x3) - s1 * hhh, P);
-  const z3 = mod(p[2] * q[2] * h, P);
-  return [x3, y3, z3];
-}
-
-// u1*G + u2*Q in one pass (Shamir's trick).
-function twoMul(u1: bigint, g: Point, u2: bigint, q: Point): Point {
-  const gq = add(g, q);
-  let r: Point = [ZERO, ONE, ZERO];
-  const bits = Math.max(u1.toString(2).length, u2.toString(2).length);
-  for (let i = bits - 1; i >= 0; i--) {
-    r = double(r);
-    const bit = BigInt(i);
-    const a = (u1 >> bit) & ONE;
-    const b = (u2 >> bit) & ONE;
-    if (a && b) r = add(r, gq);
-    else if (a) r = add(r, g);
-    else if (b) r = add(r, q);
+/**
+ * `a * b / 2^264 mod m` (Montgomery), with `k` = -1/m modulo 2^24. One of the two may be any number of 256
+ * bits. A function of its own, not one per field: nearly all of the time goes here, and old engines compile it once.
+ */
+function multiply(a: Num, b: Num, m: Num, k: number): Num {
+  const t: Num = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < L; i++) {
+    const x = a[i];
+    let v = t[0] + x * b[0];
+    const u = Math.imul(v - ((v / BASE) | 0) * BASE, k) & LOW;
+    let carry = (v + u * m[0]) / BASE;
+    for (let j = 1; j < L; j++) {
+      v = t[j] + x * b[j] + u * m[j] + carry;
+      carry = (v / BASE) | 0; // below 2^26
+      t[j - 1] = v - carry * BASE;
+    }
+    t[L - 1] = carry;
   }
-  return r;
+  return isLess(t, m) ? t : combine(t, m, -1);
 }
 
-function toBig(bytes: Uint8Array): bigint {
-  return bytes.length ? BigInt("0x" + toHex(bytes)) : ZERO;
+/**
+ * Arithmetic modulo an odd `m` of 256 bits, in Montgomery form (`a` is kept as `a * 2^264 mod m`): a product
+ * needs no division. Every number in and out is below `m`.
+ */
+function field(m: Num) {
+  // -1/m modulo 2^24, by Newton's method (each step doubles the bits that are right).
+  let inv = 1;
+  for (let i = 0; i < 5; i++) inv = Math.imul(inv, 2 - Math.imul(m[0], inv));
+  const k = -inv & LOW;
+
+  const add = (a: Num, b: Num) => {
+    const sum = combine(a, b, 1);
+    return isLess(sum, m) ? sum : combine(sum, m, -1);
+  };
+  const sub = (a: Num, b: Num) => (isLess(a, b) ? combine(combine(a, m, 1), b, -1) : combine(a, b, -1));
+  const mul = (a: Num, b: Num) => multiply(a, b, m, k);
+  // 2^264 mod m (1 in Montgomery form), then 2^528 mod m, which brings a number into the form.
+  let one: Num = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < 264; i++) one = add(one, one);
+  let square = one;
+  for (let i = 0; i < 264; i++) square = add(square, square);
+  return {
+    m,
+    one,
+    add,
+    sub,
+    mul,
+    /** Into Montgomery form. */
+    into: (a: Num) => mul(a, square),
+    /** `1 / a`, both in Montgomery form: `a^(m - 2)` (Fermat; `m` is a prime). */
+    inverse(a: Num): Num {
+      const e = combine(m, [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], -1);
+      let r = one;
+      for (let i = 255; i >= 0; i--) {
+        r = mul(r, r);
+        if (bit(e, i)) r = mul(r, a);
+      }
+      return r;
+    },
+  };
+}
+
+const bit = (a: Num, i: number) => (a[(i / 24) | 0] >> (i % 24)) & 1;
+
+// P-256 (secp256r1): y^2 = x^3 - 3x + b over the prime field p, group order n, base point G.
+function makeCurve() {
+  const p = field(fromHex("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff"));
+  return {
+    p,
+    n: field(fromHex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551")),
+    b: p.into(fromHex("5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b")),
+    gx: p.into(fromHex("6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296")),
+    gy: p.into(fromHex("4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5")),
+  };
+}
+let curve: ReturnType<typeof makeCurve> | undefined;
+type Field = ReturnType<typeof field>;
+
+// A point in Jacobian coordinates (X/Z^2, Y/Z^3), in Montgomery form; Z = 0 is the point at infinity.
+type Point = [Num, Num, Num];
+
+function double({ add, sub, mul }: Field, [x, y, z]: Point): Point {
+  const twice = (a: Num) => add(a, a);
+  const yy = mul(y, y);
+  const s = twice(twice(mul(x, yy)));
+  const zz = mul(z, z);
+  const t = mul(sub(x, zz), add(x, zz));
+  const m = add(twice(t), t);
+  const x3 = sub(mul(m, m), twice(s));
+  const y3 = sub(mul(m, sub(s, x3)), twice(twice(twice(mul(yy, yy)))));
+  return [x3, y3, twice(mul(y, z))];
+}
+
+function addPoints(f: Field, p: Point, q: Point): Point {
+  if (isZero(p[2])) return q;
+  if (isZero(q[2])) return p;
+  const { sub, mul } = f;
+  const z1z1 = mul(p[2], p[2]);
+  const z2z2 = mul(q[2], q[2]);
+  const u1 = mul(p[0], z2z2);
+  const s1 = mul(mul(p[1], q[2]), z2z2);
+  const h = sub(mul(q[0], z1z1), u1);
+  const r = sub(mul(mul(q[1], p[2]), z1z1), s1);
+  // The same x: the same point, or its opposite (h = 0 then makes Z = 0 below).
+  if (isZero(h) && isZero(r)) return double(f, p);
+  const hh = mul(h, h);
+  const hhh = mul(h, hh);
+  const v = mul(u1, hh);
+  const x3 = sub(sub(mul(r, r), hhh), f.add(v, v));
+  return [x3, sub(mul(r, sub(v, x3)), mul(s1, hhh)), mul(mul(p[2], q[2]), h)];
 }
 
 /**
  * Checks an ECDSA P-256 / SHA-256 signature (`r` and `s`, 32 bytes each) in JavaScript. Public
- * data only, so it does not need to run in constant time. Throws a {@link HotUpdateError}
- * (`NO_CRYPTO`) where the engine has no `BigInt`: it never takes a signature it cannot check.
+ * data only, so it does not need to run in constant time.
  */
 export function verifyP256(key: PublicKeyJwk, signature: Uint8Array, data: Uint8Array): boolean {
-  constants();
   if (key.kty !== "EC" || key.crv !== "P-256" || signature.length !== 64) return false;
-  const qx = toBig(fromBase64Url(key.x));
-  const qy = toBig(fromBase64Url(key.y));
-  if (qx >= P || qy >= P) return false;
-  // The key must be on the curve.
-  if (mod(qy * qy - (qx * qx * qx - THREE * qx + B), P) !== ZERO) return false;
-  const r = toBig(signature.subarray(0, 32));
-  const s = toBig(signature.subarray(32));
-  if (r <= ZERO || r >= N || s <= ZERO || s >= N) return false;
-  const e = toBig(sha256(data));
-  const w = inverse(s, N);
-  const u1 = mod(e * w, N);
-  const u2 = mod(r * w, N);
-  const [x, , z] = twoMul(u1, [GX, GY, ONE], u2, [qx, qy, ONE]);
-  if (z === ZERO) return false;
-  const zi = inverse(z, P);
-  const ax = mod(x * zi * zi, P);
-  return mod(ax, N) === r;
+  const { p, n, b, gx, gy } = (curve ||= makeCurve());
+  const kx = fromBase64Url(key.x);
+  const ky = fromBase64Url(key.y);
+  if (kx.length !== 32 || ky.length !== 32) return false;
+  let qx = fromBytes(kx);
+  let qy = fromBytes(ky);
+  if (!isLess(qx, p.m) || !isLess(qy, p.m)) return false;
+  qx = p.into(qx);
+  qy = p.into(qy);
+  // The key must be on the curve: y^2 = (x^2 - 3)x + b.
+  const three = p.add(p.add(p.one, p.one), p.one);
+  if (!equal(p.mul(qy, qy), p.add(p.mul(p.sub(p.mul(qx, qx), three), qx), b))) return false;
+  const r = fromBytes(signature.subarray(0, 32));
+  const s = fromBytes(signature.subarray(32));
+  if (isZero(r) || !isLess(r, n.m) || isZero(s) || !isLess(s, n.m)) return false;
+  // One factor in Montgomery form and one not: the product is the plain number.
+  const w = n.inverse(n.into(s));
+  const u1 = n.mul(fromBytes(sha256(data)), w);
+  const u2 = n.mul(r, w);
+  // u1*G + u2*Q in one pass (Shamir's trick).
+  const g: Point = [gx, gy, p.one];
+  const q: Point = [qx, qy, p.one];
+  const points = [undefined, g, q, addPoints(p, g, q)];
+  let sum: Point = [p.one, p.one, fromBytes(new Uint8Array(0))];
+  for (let i = 255; i >= 0; i--) {
+    sum = double(p, sum);
+    const point = points[bit(u1, i) + 2 * bit(u2, i)];
+    if (point) sum = addPoints(p, sum, point);
+  }
+  if (isZero(sum[2])) return false;
+  // x = X/Z^2 is below p; r is x mod n, so x is r, or r + n when that is below p.
+  const zz = p.mul(sum[2], sum[2]);
+  const is = (x: Num) => isLess(x, p.m) && equal(p.mul(p.into(x), zz), sum[0]);
+  return is(r) || is(combine(r, n.m, 1));
 }
 
-/**
- * A {@link HotCrypto} in JavaScript: SHA-256 and ECDSA P-256 verification without `crypto.subtle`.
- * `verify` rejects with `NO_CRYPTO` where the engine has no `BigInt`; updates are then off.
- */
+/** A {@link HotCrypto} in JavaScript: SHA-256 and ECDSA P-256 verification without `crypto.subtle`, on any engine. */
 export const jsCrypto: HotCrypto = {
   name: "js",
   sha256: (data) => Promise.resolve(toHex(sha256(data))),

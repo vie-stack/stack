@@ -45,7 +45,8 @@ Each optional part is its own subpath, so an app pays only for what it imports:
 | Import                               | For                                               | Size (min+gzip)                                   |
 | ------------------------------------ | ------------------------------------------------- | ------------------------------------------------- |
 | `@js-stack/hot-update`               | the shell (host)                                  | about 6.4 KB on top of the `@js-stack/micro` host |
-| `@js-stack/hot-update/js-crypto`     | engines or pages without `crypto.subtle`          | about 2.1 KB more                                 |
+| `@js-stack/hot-update/js-crypto`     | engines or pages without `crypto.subtle`          | about 2.4 KB more                                 |
+| `@js-stack/hot-update/at-start`      | an update that runs in the launch that finds it   | about 0.5 KB more                                 |
 | `@js-stack/hot-update/script`        | mini apps built as plain scripts (webOS 4)        | about 0.3 KB more                                 |
 | `@js-stack/hot-update/local-storage` | mini apps where IndexedDB has no room (webOS 4)   | about 1.9 KB more                                 |
 | `@js-stack/hot-update/tauri`         | a desktop or phone app's whole web bundle         | about 4.3 KB, alone (no micro host)               |
@@ -130,6 +131,45 @@ Apply a downloaded version at a calm moment instead of the next launch:
 if (updates.status().state === "ready" && userIsOnTheHomeScreen) await updates.applyNow(); // reloads
 ```
 
+### An update during the start
+
+On the docs site: https://vie-stack.github.io/hot-update/launch#at-start
+
+`createHotUpdate` never makes the user wait: a new version runs from the next launch. To run it in the launch that
+finds it, use `createHotUpdateAtStart`, with a time limit:
+
+```ts
+import { createHotUpdateAtStart } from "@js-stack/hot-update/at-start";
+
+const updates = createHotUpdateAtStart({
+  // ...the options of createHotUpdate, but checkOnStart
+  startTimeout: 5000, // how long the start may wait for an update
+  onStatus(status) {
+    if (status.state === "downloading") splash.progress(status.done / status.total);
+  },
+});
+```
+
+`start()`, which the plugin calls at the mini app's first load, then waits for the check. A version that is stored in
+time runs in this launch, **with no reload**, before any code of the mini app ran. Else the version the device
+has runs, and an update still on its way is kept for the next launch. The kill switch and a rollback on the channel
+act in this launch too.
+
+| Option         | Default | What it does                                                                                                                                    |
+| -------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `startTimeout` | `5000`  | Milliseconds `start()` waits, from its call, for the manifest and the new version's files.                                                      |
+| `checkTimeout` | `1500`  | Milliseconds of it the manifest has. When it is late (a slow or missing network) the mini app starts at once; only a download makes it wait on. |
+
+- **Status:** `checking`, `downloading`, then `applying` and `up-to-date` when it runs in this launch, or `ready` when it
+  came too late.
+- **`launch().atStart`** says how it ended: `"applied"`, `"no-update"`, `"late"` (a limit passed) or `"failed"` (the
+  check failed: `status().error` says why).
+- **The checks and the rollback are the same.** The version is on trial until `markReady()`. `readyTimeout` counts
+  after the wait: `startTimeout` is added to it when no new version was applied.
+- An app closed while it waits does not count as a failed start of the version it has.
+- Show something from the first moment (a splash screen): the mini app is not there yet. `start()` runs `shared`, so
+  call it after `createMicroHost`.
+
 ### The mini app's build
 
 On the docs site: https://vie-stack.github.io/hot-update/mini-app-build
@@ -200,7 +240,8 @@ const updates = createHotUpdate({
   third such launch in a row localStorage is used. Its options: `name`, `indexedDB`, `localStorage` (`null` for
   none), `storageTimeout`.
 - **Give each app its own `name`:** packaged apps on webOS 4 share one storage.
-- The signature check needs `crypto.subtle`, which Chrome 53 has in `file:` pages: `jsCrypto` needs `BigInt`.
+- The signature check uses `crypto.subtle`, which Chrome 53 has in `file:` pages. Where a page has none, pass
+  `crypto: webCrypto() || jsCrypto` ([Signatures and hashes](#signatures-and-hashes)).
 
 ### A release
 
@@ -262,7 +303,7 @@ pnpm exec hot-update build --dir dist --out public/builtin/news --version 1.4.0 
 | `markReady()` | The running version works: it becomes the last good version, its failed-start count is reset, and versions and files nothing points at any more are deleted. |
 | `applyNow()`  | When a downloaded version is waiting, reloads the app (it runs at once) and resolves `true`; else resolves `false`.                                          |
 | `status()`    | The current `HotUpdateStatus`.                                                                                                                               |
-| `launch()`    | What runs in this launch: `{ version, source: "builtin" \| "stored", rolledBack?: { from, to, reason }, applied? }`.                                         |
+| `launch()`    | What runs in this launch: `{ version, source: "builtin" \| "stored", rolledBack?: { from, to, reason }, applied?, atStart? }`.                               |
 
 ### Statuses
 
@@ -276,6 +317,7 @@ On the docs site: https://vie-stack.github.io/hot-update/statuses
 | `checking`           | Fetching the channel's manifest.                                                                              |
 | `downloading`        | Fetching files: `version`, `done` and `total` bytes.                                                          |
 | `ready`              | `version` is stored and runs at the next launch (or at `applyNow()`).                                         |
+| `applying`           | `version` is stored and runs in this launch ([`createHotUpdateAtStart`](#an-update-during-the-start) only).   |
 | `up-to-date`         | The channel's `version` runs already.                                                                         |
 | `needs-store-update` | The channel's `version` needs a newer shell (`reason.minShell`) or newer shared singletons (`reason.issues`). |
 | `not-in-rollout`     | The device is outside the release's rollout percent.                                                          |
@@ -295,7 +337,7 @@ On the docs site: https://vie-stack.github.io/hot-update/statuses
 | `STALE`           | The manifest's `seq` is lower than one the device accepted on that channel (an old manifest served again).                                                                                                       |
 | `BAD_FILE`        | A file's size or SHA-256 differs from the manifest (on download, or at launch with `verifyOnLaunch`).                                                                                                            |
 | `DOWNLOAD_FAILED` | The manifest or a file did not load (offline, HTTP error, CORS).                                                                                                                                                 |
-| `NO_CRYPTO`       | No `crypto.subtle` and no `crypto` option, or `jsCrypto` on an engine without `BigInt`. Updates are off; the built-in copy runs, its signature not checked.                                                      |
+| `NO_CRYPTO`       | No `crypto.subtle` and no `crypto` option. Updates are off; the built-in copy runs, its signature not checked.                                                                                                   |
 | `STORE_FAILED`    | IndexedDB failed (missing, full, broken). Updates are off; the built-in copy runs. In `./app-indexeddb`: a bundle could not be kept (over 4 MB in localStorage, or no room).                                     |
 | `LOAD_FAILED`     | A stored version could not be made into modules (a file missing from the store). It is marked bad; the built-in copy runs in the same launch.                                                                    |
 | `UNVERIFIED_LOAD` | The federation runtime asked for a file of the release by URL (a script or a link) instead of from its verified bytes.                                                                                           |
@@ -424,12 +466,10 @@ On the docs site: https://vie-stack.github.io/hot-update/signatures
 - In the app, `webCrypto()` uses `crypto.subtle`. Chromium has it only in **secure contexts**:
   `https:`, `localhost`, and `file:` pages. Older engines, or pages served over plain `http:`
   from a LAN, may not have it: pass `crypto: jsCrypto` from `@js-stack/hot-update/js-crypto`
-  (SHA-256 and P-256 verification in JavaScript, about 2.1 KB). `webCrypto() || jsCrypto` takes the
+  (SHA-256 and P-256 verification in JavaScript, about 2.4 KB). `webCrypto() || jsCrypto` takes the
   engine's when there is one.
-- `jsCrypto` checks a signature with `BigInt`, which Chromium 67 and newer have. Importing it is safe
-  on any engine: on an older one with `crypto.subtle` (webOS 4, Chrome 53), `webCrypto() || jsCrypto`
-  never needs it. With neither, its `verify` fails with `NO_CRYPTO`: a signature that cannot be checked
-  is never taken as good, no update is downloaded, and the app goes on with the version it has.
+- `jsCrypto` needs no `BigInt`, so it runs on webOS 4 (Chrome 53) too. A signature check is work for the
+  main thread: a few milliseconds on a laptop, more on a TV (not measured on one yet).
 - Without any crypto that works, the built-in copy still runs (it comes with the store package), its
   signature unchecked, and updates are off (`NO_CRYPTO`).
 - Every file's SHA-256 and size are checked when it is downloaded and, by default, at each launch.
@@ -751,9 +791,9 @@ The target is Chromium 68 and newer, like `@js-stack/micro`; webOS 4 (Chrome 53)
 
 - The package ships syntax Chromium 68 runs and calls no built-in newer than it (`pnpm legacy`).
 - `blob:` module scripts, `import()` of a `blob:` URL, IndexedDB `getAllKeys`, `TextDecoder` and
-  WebCrypto ECDSA are in Chromium 68. The signature check of `jsCrypto` needs `BigInt` (Chromium 67).
+  WebCrypto ECDSA are in Chromium 68. `jsCrypto` needs none of the last, nor `BigInt`.
 - `./tauri` and `./app-indexeddb` also work in an app built down to Chrome 53 (webOS 4): localStorage in
-  place of an IndexedDB with no room for a bundle, and `crypto.subtle` with no `BigInt`.
+  place of an IndexedDB with no room for a bundle, and `crypto.subtle`, or `jsCrypto` without it.
 
 What is tested in this repository's CI: unit tests (Vitest, fake IndexedDB, one that refuses writes over a size,
 an engine without `BigInt`) for manifest
@@ -765,8 +805,9 @@ refused, rollback of a version that never calls `markReady()`, "needs store upda
 the JavaScript crypto, and both versions under the CSP of `hot-update csp`. For webOS 4 (`pnpm webos4:check`)
 the example is built with `preset: "webos4"` and opened from `file:` in headless Chrome without the built-ins
 Chrome 53 lacks: every script parses as ES2016 (so none has an `import()`), a stored version runs from
-IndexedDB, and from localStorage where IndexedDB refuses the writes, and a changed file is refused. The same
-check passes in a desktop Chromium 53; it has not run on a TV yet.
+IndexedDB, and from localStorage where IndexedDB refuses the writes, and a changed file is refused. An update taken
+during the start runs in that start, or in the next one when the CDN is slow, and `jsCrypto` verifies without
+`crypto.subtle`. The same check passes in a desktop Chromium 53; it has not run on a TV yet.
 
 What only a real device can confirm: `blob:` module loading and `import()` of `blob:` URLs on
 each platform's engine, `crypto.subtle` in `file:` pages (Tizen) and in webOS apps, IndexedDB
@@ -793,7 +834,7 @@ On the docs site: https://vie-stack.github.io/hot-update/limits
 - **Memory**: each launch keeps the release's files as `blob:` URLs for the page's life, and
   hashes them all before they run (`verifyOnLaunch`).
 - **One version per launch**: a new version runs after a reload (`applyNow()` or the next
-  launch), never next to the old one.
+  launch), or before the mini app loads ([during the start](#an-update-during-the-start)), never next to the old one.
 - **The built-in version is trusted**: it comes with the store package. It is still checked
   against its signed manifest when crypto is there.
 - **Device-side clocks are not used**: rollout and replay protection rely on hashes and `seq`, not

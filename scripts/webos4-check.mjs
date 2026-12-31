@@ -9,7 +9,11 @@
 //    script tag with a blob: URL; the page shares one copy of solid-js, and a press works.
 // 3. The same where IndexedDB refuses a write over 20 KB: 2.0.0 runs from localStorage.
 // 4. A file changed on the CDN is refused (BAD_FILE) and 1.0.0 stays.
-// 5. Without hot-update (?direct), micro alone loads the plain script from its server.
+// 5. An update taken during the start (?atstart): 2.0.0 runs in the first start; from a CDN whose files are slow
+//    the built-in 1.0.0 runs once the time is over, and 2.0.0 at the next start.
+// 6. No crypto.subtle (a page that is not a secure context): jsCrypto verifies 2.0.0, with no BigInt,
+//    and a changed file is refused.
+// 7. Without hot-update (?direct), micro alone loads the plain script from its server.
 //
 // Chrome is driven by its debugging protocol, so CHROME_PATH may be a real Chromium 53 (a window opens: it has
 // no headless mode). On a newer one the built-ins Chrome 53 lacks are taken away before the page's scripts
@@ -52,7 +56,7 @@ const server = createServer((req, res) => {
   const path = new URL(req.url, "http://x").pathname;
   const file = path.startsWith("/direct/")
     ? join(work, "2.0.0", path.slice("/direct/".length))
-    : join(cdn, path.replace(/^\/(good|bad)\//, "/"));
+    : join(cdn, path.replace(/^\/(good|bad|slow)\//, "/"));
   if (!existsSync(file)) return void res.writeHead(404, { "access-control-allow-origin": "*" }).end();
   let data = readFileSync(file);
   if (req.url.startsWith("/bad/") && file.endsWith(".js")) {
@@ -60,7 +64,8 @@ const server = createServer((req, res) => {
     data = Buffer.from(data.toString().replace("Hello, ", "Hacks, "));
     tampered = true;
   }
-  res.writeHead(200, { "access-control-allow-origin": "*", "cache-control": "no-store" }).end(data);
+  const send = () => res.writeHead(200, { "access-control-allow-origin": "*", "cache-control": "no-store" }).end(data);
+  setTimeout(send, path.startsWith("/slow/files/") ? 3000 : 0);
 });
 
 /** Built-ins newer than Chrome 53, with the version that added them. */
@@ -104,6 +109,9 @@ const NO_ROOM = `(function () {
     return req;
   };
 })();`;
+
+/** Run in the page before its scripts: no crypto.subtle, as in a page that is not a secure context. */
+const NO_SUBTLE = `Object.defineProperty(window, "crypto", { value: { getRandomValues: crypto.getRandomValues.bind(crypto) } });`;
 
 /** Opens a page in a Chrome of its own (one profile is one TV) and gives what drives it. */
 async function open(url, scripts) {
@@ -240,14 +248,65 @@ async function direct() {
   }
 }
 
-async function tamper() {
-  const page = await open(pathToFileURL(join(app, "bad/index.html")).href, [OLD_ENGINE]);
+/** An update taken during the start (`?atstart`), in time and not. */
+async function atStart() {
+  const inTime = await open(pathToFileURL(join(app, "good/index.html")).href + "?atstart=15000", [OLD_ENGINE]);
+  try {
+    await inTime.go();
+    await inTime.until(shows(".hello .version", "v2.0.0"), "at start: the new version");
+    await inTime.until(shows("#ready", "yes"), "at start: ready");
+    check(
+      (await inTime.evaluate(has("#launch", "Running hello 2.0.0 (stored)"))) &&
+        (await inTime.evaluate(has("#update", "up-to-date 2.0.0"))),
+      "at start: 2.0.0 runs in the first start",
+    );
+    check(inTime.errors.length === 0, `at start: no uncaught error (${inTime.errors.join("; ") || "none"})`);
+  } finally {
+    await inTime.close();
+  }
+  const late = await open(pathToFileURL(join(app, "slow/index.html")).href + "?atstart=1600", [OLD_ENGINE]);
+  try {
+    await late.go();
+    await late.until(shows(".hello .version", "v1.0.0"), "at start, slow: the built-in copy");
+    check(await late.evaluate(has("#update", "downloading")), "at start, slow: 1.0.0 starts while 2.0.0 downloads");
+    await late.until(has("#update", "2.0.0 is ready"), "at start, slow: the download");
+    await late.go();
+    await late.until(shows(".hello .version", "v2.0.0"), "at start, slow: the next start");
+    check(true, "at start, slow: 2.0.0 runs at the next start");
+  } finally {
+    await late.close();
+  }
+}
+
+/** No crypto.subtle and no BigInt: `webCrypto() || jsCrypto` of the example takes jsCrypto. */
+async function noSubtle() {
+  const page = await open(pathToFileURL(join(app, "good/index.html")).href, [OLD_ENGINE, NO_SUBTLE]);
+  try {
+    await page.go();
+    await page.until(has("#update", "2.0.0 is ready"), "no crypto.subtle: the download");
+    await page.go();
+    await page.until(shows(".hello .version", "v2.0.0"), "no crypto.subtle: the stored version");
+    check(
+      await page.evaluate(`!crypto.subtle && typeof BigInt === "undefined"`),
+      "no crypto.subtle, no BigInt: 2.0.0 is verified, kept and runs",
+    );
+  } finally {
+    await page.close();
+  }
+  await tamper([OLD_ENGINE, NO_SUBTLE], "no crypto.subtle: ");
+}
+
+async function tamper(scripts = [OLD_ENGINE], name = "") {
+  const page = await open(pathToFileURL(join(app, "bad/index.html")).href, scripts);
   try {
     await page.go();
     await page.until(has("#update", "error BAD_FILE"), "a changed file");
     await page.go();
     await page.until(shows(".hello .version", "v1.0.0"), "the built-in copy after a changed file");
-    check(tampered && (await page.evaluate(has("#launch", "built-in"))), "a changed file is refused, 1.0.0 stays");
+    check(
+      tampered && (await page.evaluate(has("#launch", "built-in"))),
+      name + "a changed file is refused, 1.0.0 stays",
+    );
   } finally {
     await page.close();
   }
@@ -273,7 +332,7 @@ try {
     });
   // One after another: the federation plugin keeps its state in the process.
   for (const version of ["1.0.0", "2.0.0"]) await vite("hello", join(work, version), { VITE_HELLO_VERSION: version });
-  for (const name of ["good", "bad"])
+  for (const name of ["good", "bad", "slow"])
     await vite(
       "host",
       join(app, name),
@@ -285,7 +344,7 @@ try {
       { __HOT_UPDATE_KEYS__: JSON.stringify({ check: keys.publicKey }) },
     );
   const sign = { privateKey: keys.privateKey, keyId: "check" };
-  for (const name of ["good", "bad"])
+  for (const name of ["good", "bad", "slow"])
     buildRelease({
       dir: join(work, "1.0.0"),
       out: join(app, name, "builtin/hello"),
@@ -317,6 +376,7 @@ try {
       check(calls.length === 0, `${file} calls no built-in Chrome 53 lacks (${calls.join(", ") || "none"})`);
     }
   }
+  await Promise.all([atStart(), noSubtle()]);
   await Promise.all([update("IndexedDB", false), update("no room in IndexedDB", true), tamper(), direct()]);
 } catch (error) {
   check(false, error.stack || String(error));
