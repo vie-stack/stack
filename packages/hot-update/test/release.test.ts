@@ -1,9 +1,9 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createModules, loadOrder, rewrite, type Release } from "@js-stack/hot-update";
+import { createModules, loadOrder, rewrite, SCRIPT_MANIFEST_FORMAT, type Release } from "@js-stack/hot-update";
 import { buildRelease, findLinks, main } from "@js-stack/hot-update/node";
-import { fakeDist, fakeModules, tempDir, testKey, writeTree } from "./fixtures";
+import { fakeDist, fakeModules, fakeScriptDist, tempDir, testKey, writeTree } from "./fixtures";
 
 const ctx = (paths: string[], publicPath?: string) => ({ paths: new Set(paths), publicPath });
 
@@ -122,23 +122,67 @@ describe("buildRelease", () => {
     expect(buildRelease({ dir: join(dir, "dist"), out, version: "2.0.0" }).written).toEqual([]);
   });
 
-  it("refuses a static import cycle and a classic-script remote entry", () => {
+  it("refuses a static import cycle", () => {
     const dir = tempDir();
     fakeDist(dir, "1.0.0", { cycle: true });
     expect(() => buildRelease({ dir, out: join(dir, "out"), version: "1" })).toThrow(
       /static import cycle: assets\/part.js -> remoteEntry.js -> assets\/part.js/,
     );
-    const classic = tempDir();
-    writeTree(classic, {
-      "mf-manifest.json": JSON.stringify({
-        name: "hello",
-        metaData: { remoteEntry: { name: "remoteEntry.js", type: "global" } },
-      }),
-      "remoteEntry.js": "var hello = {};",
-    });
-    expect(() => buildRelease({ dir: classic, out: join(classic, "out"), version: "1" })).toThrow(
-      /remote entry of "hello" is of type "global": hot-update loads ES module remote entries only/,
-    );
+  });
+
+  it("records a plain script remote, its global and its links, and signs it with a format of its own", () => {
+    const dir = tempDir();
+    const out = join(dir, "out");
+    fakeScriptDist(join(dir, "dist"), "1.0.0");
+    const sign = { channel: "production", privateKey: testKey().privateKey };
+    const built = buildRelease({ dir: join(dir, "dist"), out, version: "1.0.0", ...sign });
+    expect(built.release).toMatchObject({ remoteEntry: "remoteEntry.js", remoteType: "script", globalName: "hello" });
+    expect(built.warnings).toEqual([]);
+    expect(built.signed!.format).toBe(SCRIPT_MANIFEST_FORMAT);
+    expect(JSON.parse(built.signed!.payload)).toMatchObject({ remoteType: "script", globalName: "hello" });
+    const entry = built.release.files.find((f) => f.path === "remoteEntry.js")!;
+    expect(entry.links!.map((l) => l[0])).toEqual(["u"]);
+    // An ES module release keeps its format and says nothing new.
+    fakeDist(join(dir, "module"), "1.0.0");
+    const module = buildRelease({ dir: join(dir, "module"), out: join(dir, "out2"), version: "1.0.0", ...sign });
+    expect(module.signed!.format).toBe("js-stack-hot-update/1");
+    expect(module.release).not.toHaveProperty("remoteType");
+  });
+
+  it("takes the smallest plain script remote, whose global is the mini app's name", () => {
+    const dir = tempDir();
+    const type = (type: string) =>
+      writeTree(dir, {
+        "remoteEntry.js": "var app = { init: function () {}, get: function () {} };",
+        "mf-manifest.json": JSON.stringify({
+          name: "app",
+          metaData: { publicPath: "auto", remoteEntry: { path: "", name: "remoteEntry.js", type } },
+          shared: [],
+        }),
+      });
+    const build = () => buildRelease({ dir, out: join(tempDir(), "out"), version: "1.0.0" });
+    for (const t of ["global", "var"]) {
+      type(t);
+      expect(build().release).toMatchObject({ remoteType: "script", globalName: "app" });
+    }
+    for (const t of ["system", "commonjs"]) {
+      type(t);
+      expect(build).toThrow(new RegExp(`remote entry of "app" is of type "${t}": hot-update loads ES modules`));
+    }
+  });
+
+  it("refuses a plain script remote that could load code by URL: another chunk, or an import()", () => {
+    const dir = tempDir();
+    const build = () => buildRelease({ dir, out: join(tempDir(), "out"), version: "1.0.0" });
+    fakeScriptDist(dir, "1.0.0");
+    writeTree(dir, { "assets/chunk.js": "self.chunk = 1;" });
+    expect(build).toThrow(/assets\/chunk.js: a plain script remote is one file/);
+    fakeScriptDist(tempDir(), "1.0.0");
+    rmSync(join(dir, "assets/chunk.js"));
+    writeTree(dir, { "remoteEntry.js": `var hello = {}; function f(u) { return import(u); }` });
+    expect(build).toThrow(/remoteEntry.js:1: import\(\) in a plain script/);
+    writeTree(dir, { "remoteEntry.js": `var hello = { at: document.currentScript.src };` });
+    expect(build().warnings).toEqual([expect.stringMatching(/reads its own address/)]);
   });
 
   it("gives files whose links all lead to other blobs", () => {

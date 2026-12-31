@@ -5,6 +5,13 @@
 export const MANIFEST_FORMAT = "js-stack-hot-update/1";
 
 /**
+ * The `format` of a signed channel manifest whose mini app is a plain script
+ * (`@js-stack/hot-update/script`). One of its own, so a client that only runs ES modules refuses the
+ * release when it checks for updates, before it downloads anything.
+ */
+export const SCRIPT_MANIFEST_FORMAT = "js-stack-hot-update/script/1";
+
+/**
  * A place in a JavaScript or CSS file that points at another file, found by the CLI when it
  * builds the release (it parses every file), so the client can load the file from verified bytes
  * without parsing it. Offsets count UTF-16 code units of the decoded text (JavaScript string
@@ -14,7 +21,8 @@ export const MANIFEST_FORMAT = "js-stack-hot-update/1";
  *   string literal. Replaced by the `blob:` URL of `target`.
  * - `["d", start, end, target]`: a dynamic `import("<specifier>")` with a constant specifier; the
  *   span is the argument. Replaced by a lookup of `target`'s `blob:` URL when it runs.
- * - `["u", start, end, "", argStart, argEnd]`: `new URL(<arg>, import.meta.url)`; the span is the
+ * - `["u", start, end, "", argStart, argEnd]`: `new URL(<arg>, import.meta.url)`, or what
+ *   `@js-stack/micro/vite` writes for it in a plain script; the span is the
  *   whole expression. Resolved when it runs: a file of the release gives its `blob:` URL.
  * - `["m", start, end]`: any other `import.meta`; replaced by an object with the file's virtual
  *   `url` and a `resolve` that works like the `u` kind.

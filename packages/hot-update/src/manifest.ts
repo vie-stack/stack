@@ -14,7 +14,7 @@ export type { VerifyOptions } from "./signed";
  */
 export async function verifyManifest(text: string, options: VerifyOptions): Promise<ChannelRelease> {
   const { app } = options;
-  const payload = await openSigned(text, options, MANIFEST_FORMAT, `mini app "${app}"`);
+  const payload = await openSigned(text, options, options.format || MANIFEST_FORMAT, `mini app "${app}"`);
   const release = checkRelease(payload, app);
   checkChannel(release.channel, options, `mini app "${app}"`);
   return release;

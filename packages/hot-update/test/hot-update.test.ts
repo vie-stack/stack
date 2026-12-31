@@ -70,6 +70,28 @@ describe("createHotUpdate", () => {
     expect(await second.updates.check()).toEqual({ state: "up-to-date", version: "2.0.0" });
   });
 
+  it("a refused file is the last word: another one that ends later does not say it is downloading again", async () => {
+    const setup = releaseSetup();
+    const tv = fakeTv();
+    setup.publish("2.0.0");
+    let files = 0;
+    const app = launch(setup, tv, {
+      read: async (url) => {
+        const data = await setup.read(url);
+        if (!url.startsWith(setup.cdnUrl + "files/")) return data;
+        files++;
+        if (files === 1) return data.slice(1);
+        await new Promise((r) => setTimeout(r, 20));
+        return data;
+      },
+    });
+    expect(await app.updates.check()).toMatchObject({ state: "error", error: { code: "BAD_FILE" } });
+    await new Promise((r) => setTimeout(r, 60));
+    expect(app.updates.status()).toMatchObject({ state: "error", error: { code: "BAD_FILE" } });
+    // The three on their way, and none after the failure.
+    expect(files).toBe(3);
+  });
+
   it("loads every file of the version from verified bytes: the entry's imports lead to other blobs", async () => {
     const setup = releaseSetup();
     const tv = fakeTv();

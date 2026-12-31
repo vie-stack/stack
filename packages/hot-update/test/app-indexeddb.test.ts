@@ -8,7 +8,7 @@ import { appIndexedDb, rewriteHtml } from "@js-stack/hot-update/app-indexeddb";
 import { buildAppRelease } from "@js-stack/hot-update/node";
 import { createAppUpdate, type NativeBridge, type NativeState } from "@js-stack/hot-update/tauri";
 import { storedName } from "../src/signed";
-import { tempDir, testKey, writeTree } from "./fixtures";
+import { fakeStorage, limitedIdb, tempDir, testKey, writeTree } from "./fixtures";
 
 /*
  * The IndexedDB store of app bundles (`./app-indexeddb`): the fallback `createAppUpdate` switches to
@@ -122,44 +122,6 @@ function memoryStorage() {
   return { getItem: (k: string) => (k in map ? map[k] : null), setItem: (k: string, v: string) => void (map[k] = v) };
 }
 
-/**
- * The IndexedDB of a packaged app on webOS 4 (Chrome 53, a `file:` page): it opens and reads, and refuses a
- * write with QuotaExceededError when `takes` (its key, its bytes) says so. By default every one, one
- * byte too; the TV also took 1 to 100 KB and refused 200, and that changes from run to run.
- */
-function limitedIdb(takes: (key: string, bytes: number) => boolean = () => false): IDBFactory {
-  const idb = new IDBFactory();
-  const open = idb.open.bind(idb);
-  idb.open = (name, version) => {
-    const req = open(name, version);
-    req.addEventListener("success", () => {
-      const db = req.result;
-      const transaction = db.transaction.bind(db);
-      db.transaction = (stores, mode) => {
-        const t = transaction(stores, mode);
-        const objectStore = t.objectStore.bind(t);
-        t.objectStore = (s) => {
-          const o = objectStore(s);
-          const put = o.put.bind(o);
-          o.put = (value, key) => {
-            const size = value && value.byteLength !== undefined ? value.byteLength : JSON.stringify(value).length;
-            if (!takes(String(key), size)) {
-              const quota = new DOMException("Encountered full disk while committing.", "QuotaExceededError");
-              Object.defineProperty(t, "error", { value: quota });
-              queueMicrotask(() => t.abort());
-            }
-            return put(value, key);
-          };
-          return o;
-        };
-        return t;
-      };
-    });
-    return req;
-  };
-  return idb;
-}
-
 /** The keys of the bundles' files and records in the store's IndexedDB. */
 async function idbKeys(idb: IDBFactory): Promise<string[]> {
   const db = await new Promise<IDBDatabase>((resolve) => {
@@ -173,32 +135,6 @@ async function idbKeys(idb: IDBFactory): Promise<string[]> {
     keys.push(...req.result.map(String));
   }
   return keys;
-}
-
-/** A browser's localStorage: `quota` bytes, 2 for each character of a key or a value. */
-function fakeStorage(quota = 10 * 1024 * 1024) {
-  const map = new Map<string, string>();
-  const used = () => {
-    let n = 0;
-    map.forEach((v, k) => (n += 2 * (k.length + v.length)));
-    return n;
-  };
-  const storage: Storage = {
-    get length() {
-      return map.size;
-    },
-    key: (i) => Array.from(map.keys())[i] ?? null,
-    getItem: (k) => map.get(k) ?? null,
-    setItem(k, v) {
-      const had = map.get(k);
-      if (used() - (had === undefined ? 0 : 2 * (k.length + had.length)) + 2 * (k.length + v.length) > quota)
-        throw new DOMException("exceeded the quota", "QuotaExceededError");
-      map.set(k, v);
-    },
-    removeItem: (k) => void map.delete(k),
-    clear: () => map.clear(),
-  };
-  return { storage, map, used };
 }
 
 /** One launch of the app: a new page with the same IndexedDB and storage. */

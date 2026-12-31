@@ -13,8 +13,12 @@ export interface Release {
   builtAt: string;
   /** The mini app's `mf-manifest.json` path in the release. */
   entry: string;
-  /** Its `remoteEntry.js` path in the release (an ES module). */
+  /** Its `remoteEntry.js` path in the release (an ES module, or a plain script: see `remoteType`). */
   remoteEntry: string;
+  /** `"script"`: the remote entry is a plain script that sets the global `globalName`. Not set: an ES module. */
+  remoteType?: "script";
+  /** The global a plain script remote entry sets to its federation container (`init` and `get`). */
+  globalName?: string;
   /** The lowest shell (store package) version that can run it, compared as semver. */
   minShell?: string;
   /** The shared dependencies it was built against (from its `mf-manifest.json`), for the compat check. */

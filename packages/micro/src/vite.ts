@@ -4,9 +4,13 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { federation, type ModuleFederationOptions } from "@module-federation/vite";
 import { transformWithOxc } from "vite";
+import { writeClassic } from "./node/classic";
 
 /** The JavaScript target of the TV preset: Chromium 68, the engine of older webOS and Tizen TVs. */
 export const TV_TARGET = "chrome68";
+
+/** The JavaScript target of the webOS 4 preset: Chrome 53, which has no ES modules and no `import()`. */
+export const WEBOS4_TARGET = "chrome53";
 
 /**
  * Packages shared as singletons by default, when the app depends on them: one copy for the host
@@ -20,9 +24,10 @@ export const TV_SINGLETONS = ["@solidtv/solid", "@solidtv/renderer", "@tv-ui/*"]
 /**
  * A preset of defaults for a kind of app. `"tv"`: build for Chromium 68 ({@link TV_TARGET}), put
  * the legacy polyfills (`@js-stack/micro/polyfills`) first in index.html, and share
- * {@link TV_SINGLETONS} too.
+ * {@link TV_SINGLETONS} too. `"webos4"`: the same for Chrome 53 ({@link WEBOS4_TARGET}), with the
+ * polyfills it needs too (`WEBOS4_POLYFILLS`), and each output one classic script (`classic`).
  */
-export type MicroPreset = "tv";
+export type MicroPreset = "tv" | "webos4";
 
 type SharedConfig = Exclude<NonNullable<ModuleFederationOptions["shared"]>, string[]>;
 
@@ -32,7 +37,7 @@ export interface SharedSingletonsOptions {
   root?: string;
   /**
    * Package names or `@scope/*` patterns to share as singletons. Default {@link DEFAULT_SINGLETONS},
-   * and {@link TV_SINGLETONS} with `preset: "tv"`.
+   * and {@link TV_SINGLETONS} with a `preset`.
    */
   singletons?: string[];
   /** A preset of defaults ({@link MicroPreset}); only its singletons matter here. Default none. */
@@ -41,7 +46,7 @@ export interface SharedSingletonsOptions {
 
 function singletonList(preset: MicroPreset | undefined, singletons: string[] | undefined): string[] {
   if (singletons) return singletons;
-  return preset === "tv" ? DEFAULT_SINGLETONS.concat(TV_SINGLETONS) : DEFAULT_SINGLETONS;
+  return preset ? DEFAULT_SINGLETONS.concat(TV_SINGLETONS) : DEFAULT_SINGLETONS;
 }
 
 /**
@@ -81,34 +86,43 @@ function installed(require: NodeJS.Require, name: string): string | undefined {
 export interface MicroFederationOptions extends ModuleFederationOptions {
   /**
    * A preset of defaults ({@link MicroPreset}). `"tv"` sets `buildTarget`, `polyfills` and
-   * `singletons` for TV engines; an option set here wins over the preset. Default none.
+   * `singletons` for TV engines, and `"webos4"` also `classic`; an option set here wins over the
+   * preset. Default none.
    */
   preset?: MicroPreset;
   /**
    * Package names or `@scope/*` patterns to share as singletons. Default {@link DEFAULT_SINGLETONS},
-   * plus {@link TV_SINGLETONS} with `preset: "tv"`.
+   * plus {@link TV_SINGLETONS} with a `preset`.
    */
   singletons?: string[];
   /** The folder of the app's package.json. Default: the current directory. */
   root?: string;
   /**
    * Vite's `build.target` when the config sets none. `false` leaves Vite's default. Default `false`,
-   * and {@link TV_TARGET} with `preset: "tv"`.
+   * {@link TV_TARGET} with `preset: "tv"` and {@link WEBOS4_TARGET} with `preset: "webos4"`.
    */
   buildTarget?: string | false;
   /**
    * Put the legacy polyfills (`LEGACY_POLYFILLS` of `@js-stack/micro/polyfills`) first in
    * index.html (a mini app's index.html too, for running it alone). Default `false`, and `true`
-   * with `preset: "tv"`.
+   * with a `preset`; `preset: "webos4"` puts `WEBOS4_POLYFILLS` there too.
    */
   polyfills?: boolean;
+  /**
+   * Write plain scripts instead of ES modules, for engines without `import()` and for pages opened
+   * from `file:`: `remoteEntry.js` is one script that sets a global (type `"global"` in
+   * `mf-manifest.json`), and each page loads one script. Every lazy part is then in that script.
+   * Only `vite build` does so. Default `false`, and `true` with `preset: "webos4"`.
+   */
+  classic?: boolean;
 }
 
 /**
  * `@module-federation/vite` with the js-stack defaults: the app's framework singletons shared (see
  * {@link sharedSingletons}; entries in `shared` win), `mf-manifest.json` emitted, type generation
  * off, and `remoteEntry.js` as the entry file name. Use it for the host and for every mini app.
- * `preset: "tv"` also builds for Chromium 68 and adds the legacy polyfills and the TV singletons.
+ * `preset: "tv"` also builds for Chromium 68 and adds the legacy polyfills and the TV singletons;
+ * `preset: "webos4"` does so for Chrome 53, as classic scripts.
  *
  * ```js
  * // vite.config.js of a mini app
@@ -120,12 +134,13 @@ export interface MicroFederationOptions extends ModuleFederationOptions {
  * ```
  */
 export function microFederation(options: MicroFederationOptions): any[] {
-  const { preset, singletons, root, buildTarget, polyfills, shared, ...mf } = options;
-  const tv = preset === "tv";
+  const { preset, singletons, root, buildTarget, polyfills, classic, shared, ...mf } = options;
+  const webos4 = preset === "webos4";
   const defaults = sharedSingletons({ root, singletons: singletonList(preset, singletons) });
   const own = Array.isArray(shared) ? Object.fromEntries(shared.map((name) => [name, {}])) : shared;
-  const target = buildTarget !== undefined ? buildTarget : tv ? TV_TARGET : false;
-  const withPolyfills = polyfills !== undefined ? polyfills : tv;
+  const target = buildTarget !== undefined ? buildTarget : webos4 ? WEBOS4_TARGET : preset ? TV_TARGET : false;
+  const withPolyfills = polyfills !== undefined ? polyfills : !!preset;
+  const asClassic = classic !== undefined ? classic : webos4;
   let resolvedTarget: unknown = target;
   const build = {
     name: "js-stack-micro:build",
@@ -139,8 +154,9 @@ export function microFederation(options: MicroFederationOptions): any[] {
     async transformIndexHtml() {
       if (!withPolyfills) return [];
       // Loaded only when asked for, so a config without the polyfills never reads them.
-      const { LEGACY_POLYFILLS } = await import("./polyfills");
-      return [{ tag: "script", children: LEGACY_POLYFILLS, injectTo: "head-prepend" as const }];
+      const { LEGACY_POLYFILLS, WEBOS4_POLYFILLS } = await import("./polyfills");
+      const children = webos4 ? LEGACY_POLYFILLS + "\n" + WEBOS4_POLYFILLS : LEGACY_POLYFILLS;
+      return [{ tag: "script", children, injectTo: "head-prepend" as const }];
     },
     // The federation plugin emits some scripts (the host's bootstrap) as plain assets, which Vite
     // does not lower to build.target: lower them here.
@@ -158,6 +174,43 @@ export function microFederation(options: MicroFederationOptions): any[] {
       }
     },
   };
+  let resolved: { build: { target: never; minify: never; write: boolean } } | undefined;
+  // After every other plugin has written its files: it bundles what is in the output folder.
+  const scripts = {
+    name: "js-stack-micro:classic",
+    apply: "build" as const,
+    enforce: "post" as const,
+    config(config: { build?: { modulePreload?: unknown; cssCodeSplit?: unknown } }) {
+      const own = config.build || {};
+      // There is no chunk left to preload, nor to load a style sheet with.
+      return {
+        build: {
+          ...(own.modulePreload === undefined ? { modulePreload: false } : {}),
+          ...(own.cssCodeSplit === undefined ? { cssCodeSplit: false } : {}),
+        },
+      };
+    },
+    configResolved(config: typeof resolved) {
+      resolved = config;
+    },
+    writeBundle: {
+      order: "post" as const,
+      sequential: true,
+      async handler(output: { dir?: string }, bundle: Record<string, { type: string }>) {
+        const names = Object.keys(bundle);
+        const file = mf.filename || "remoteEntry.js";
+        await writeClassic({
+          dir: output.dir!,
+          target: resolved!.build.target,
+          minify: resolved!.build.minify,
+          chunks: names.filter((n) => bundle[n].type === "chunk"),
+          pages: names.filter((n) => n.endsWith(".html")),
+          manifests: names.filter((n) => /(^|\/)mf-(manifest|stats)\.json$/.test(n)),
+          ...(mf.exposes && Object.keys(mf.exposes).length ? { remote: { file, global: mf.name } } : {}),
+        });
+      },
+    },
+  };
   return [
     ...federation({
       filename: "remoteEntry.js",
@@ -167,5 +220,6 @@ export function microFederation(options: MicroFederationOptions): any[] {
       shared: { ...defaults, ...own },
     }),
     build,
+    ...(asClassic ? [scripts] : []),
   ];
 }

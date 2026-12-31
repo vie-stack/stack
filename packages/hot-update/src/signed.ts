@@ -14,6 +14,8 @@ export interface VerifyOptions {
   app: string;
   /** The channel the manifest must be for. Not checked when left out. */
   channel?: string;
+  /** The `format` a mini app's manifest must have. Default `MANIFEST_FORMAT`. */
+  format?: string;
 }
 
 /** Throws `BAD_MANIFEST` when the manifest is for another channel than the one asked for. */

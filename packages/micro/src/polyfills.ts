@@ -26,3 +26,35 @@ export const LEGACY_POLYFILLS = `(function (g) {
     return o;
   });
 })(typeof self !== "undefined" ? self : window);`;
+
+/**
+ * What the federation runtime, Solid 2 and `@js-stack/hot-update` also need on Chrome 53 (webOS 4), on
+ * top of {@link LEGACY_POLYFILLS}: `Object.values`, `Object.entries` and
+ * `Object.getOwnPropertyDescriptors` (Chrome 54), `padStart` and `padEnd` (57),
+ * `Promise.prototype.finally` and `Symbol.asyncIterator` (63). Each is defined only when missing. The
+ * webOS 4 preset puts it in the page after {@link LEGACY_POLYFILLS}.
+ */
+export const WEBOS4_POLYFILLS = `(function () {
+  function def(o, k, v) { if (!o[k]) Object.defineProperty(o, k, { value: v, configurable: true, writable: true }); }
+  def(Object, "values", function (o) { return Object.keys(o).map(function (k) { return o[k]; }); });
+  def(Object, "entries", function (o) { return Object.keys(o).map(function (k) { return [k, o[k]]; }); });
+  def(Object, "getOwnPropertyDescriptors", function (o) {
+    var out = {};
+    Reflect.ownKeys(o).forEach(function (k) { out[k] = Object.getOwnPropertyDescriptor(o, k); });
+    return out;
+  });
+  function fill(s, n, by) {
+    by = by === undefined ? " " : String(by);
+    n = Math.floor(n) - s.length;
+    return n > 0 && by ? by.repeat(Math.ceil(n / by.length)).slice(0, n) : "";
+  }
+  def(String.prototype, "padStart", function (n, by) { return fill(this, n, by) + this; });
+  def(String.prototype, "padEnd", function (n, by) { return this + fill(this, n, by); });
+  def(Promise.prototype, "finally", function (f) {
+    return this.then(
+      function (v) { return Promise.resolve(f()).then(function () { return v; }); },
+      function (e) { return Promise.resolve(f()).then(function () { throw e; }); }
+    );
+  });
+  if (!Symbol.asyncIterator) Object.defineProperty(Symbol, "asyncIterator", { value: Symbol("Symbol.asyncIterator") });
+})();`;

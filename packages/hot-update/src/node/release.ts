@@ -7,6 +7,7 @@ import { storedName } from "../manifest";
 import {
   APP_MANIFEST_FORMAT,
   MANIFEST_FORMAT,
+  SCRIPT_MANIFEST_FORMAT,
   type AppChannelRelease,
   type AppRelease,
   type ChannelRelease,
@@ -15,7 +16,7 @@ import {
   type ReleaseFile,
   type SignedManifest,
 } from "../types";
-import { findLinks } from "./links";
+import { SCRIPT_META, findLinks } from "./links";
 
 /** Files of a built mini app that are not part of a release: its own page, build stats, source maps. */
 export const SKIPPED = [/^index\.html$/, /^mf-stats\.json$/, /^\.vite\//, /\.map$/, /(^|\/)\./];
@@ -44,6 +45,9 @@ const TYPES: Record<string, string> = {
   txt: "text/plain",
   wasm: "application/wasm",
 };
+
+/** The `remoteEntry.type`s of `mf-manifest.json` that are plain scripts which set a global. */
+const SCRIPT_TYPES = ["global", "var", "window", "self"];
 
 /** The MIME type of a path, by its extension. */
 export function mimeType(path: string): string {
@@ -88,8 +92,9 @@ export interface BuiltRelease {
 
 /**
  * Builds a release from a built mini app: hashes every file, finds the links of its JavaScript
- * and CSS, checks that it can be loaded from verified files (ES module remote, no static import
- * cycle, no import outside the release), and writes the release folder:
+ * and CSS, checks that it can be loaded from verified files (an ES module remote with no static import
+ * cycle and no import outside the release, or a remote that is one plain script), and writes the
+ * release folder:
  *
  * ```text
  * <out>/files/<sha256>.<ext>     every file, by content (upload once, cache forever)
@@ -111,10 +116,12 @@ export function buildRelease(options: BuildReleaseOptions): BuiltRelease {
     throw new Error(`--app is "${options.app}" but the mini app in ${dir} is named "${mf.name}".`);
   }
   const remote = (mf.metaData && mf.metaData.remoteEntry) || {};
-  if (remote.type !== "module") {
+  const script = SCRIPT_TYPES.indexOf(remote.type) >= 0;
+  if (!script && remote.type !== "module") {
     throw new Error(
-      `The remote entry of "${app}" is of type ${JSON.stringify(remote.type)}: hot-update loads ES module ` +
-        `remote entries only (the default of the Vite build).`,
+      `The remote entry of "${app}" is of type ${JSON.stringify(remote.type)}: hot-update loads ES modules ` +
+        `("module", the default of the Vite build) and plain scripts that set a global ` +
+        `(${SCRIPT_TYPES.map((t) => `"${t}"`).join(", ")}; preset "webos4" of @js-stack/micro/vite).`,
     );
   }
   const remoteEntry = [remote.path, remote.name]
@@ -147,7 +154,21 @@ export function buildRelease(options: BuildReleaseOptions): BuiltRelease {
       type: mimeType(path),
     };
     if (/\.(m?js|css)$/i.test(path)) {
-      const found = findLinks(path, bytes.toString("utf8"), { paths: pathSet, publicPath });
+      const code = bytes.toString("utf8");
+      const isEntry = script && path === remoteEntry;
+      if (script && !isEntry && !/\.css$/i.test(path)) {
+        errors.push(
+          `${path}: a plain script remote is one file: "${remoteEntry}" would load this one by URL, unverified. ` +
+            `Build every chunk into it (preset "webos4" of @js-stack/micro/vite does)`,
+        );
+        continue;
+      }
+      if (isEntry && /\bcurrentScript\b/.test(code) && !code.includes(SCRIPT_META))
+        warnings.push(
+          `${path} reads its own address (document.currentScript), which is a blob: URL here: images and ` +
+            `styles it loads next to it will not be found.`,
+        );
+      const found = findLinks(path, code, { paths: pathSet, publicPath, script: isEntry });
       errors.push(...found.errors);
       warnings.push(...found.warnings);
       if (found.links.length) file.links = found.links;
@@ -176,6 +197,7 @@ export function buildRelease(options: BuildReleaseOptions): BuiltRelease {
     builtAt: new Date().toISOString(),
     entry: "mf-manifest.json",
     remoteEntry,
+    ...(script ? { remoteType: "script" as const, globalName: mf.metaData.globalName || app } : {}),
     ...(options.minShell ? { minShell: options.minShell } : {}),
     shared,
     files,
@@ -391,7 +413,12 @@ export function publishChannel(options: PublishChannelOptions): SignedManifest {
     rollout: Math.round(rollout * 100) / 100,
     killSwitch: !!options.killSwitch,
   };
-  const format = "kind" in release && release.kind === "app" ? APP_MANIFEST_FORMAT : MANIFEST_FORMAT;
+  const format =
+    "kind" in release && release.kind === "app"
+      ? APP_MANIFEST_FORMAT
+      : "remoteType" in release && release.remoteType === "script"
+        ? SCRIPT_MANIFEST_FORMAT
+        : MANIFEST_FORMAT;
   const signed = signPayload(JSON.stringify(payload), options.privateKey, options.keyId || "default", format);
   writeFileSync(channelFile, JSON.stringify(signed, null, 2) + "\n");
   return signed;
@@ -399,8 +426,8 @@ export function publishChannel(options: PublishChannelOptions): SignedManifest {
 
 /**
  * Signs a payload (a JSON string) into a {@link SignedManifest}: ECDSA P-256 / SHA-256, `r` and `s`
- * in base64url. `format` is `MANIFEST_FORMAT` (a mini app, the default) or `APP_MANIFEST_FORMAT`
- * (an app's web bundle).
+ * in base64url. `format` is `MANIFEST_FORMAT` (a mini app, the default), `SCRIPT_MANIFEST_FORMAT` (a
+ * mini app that is a plain script) or `APP_MANIFEST_FORMAT` (an app's web bundle).
  */
 export function signPayload(
   payload: string,

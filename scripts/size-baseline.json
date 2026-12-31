@@ -162,5 +162,13 @@
   "native-open": {
     "min": 1305,
     "gzip": 801
+  },
+  "hot-update-local-storage": {
+    "min": 28065,
+    "gzip": 10361
+  },
+  "hot-update-script": {
+    "min": 23118,
+    "gzip": 8703
   }
 }

@@ -15,7 +15,7 @@
  * - `LOAD_FAILED`: the files of a version could not be turned into modules (a file is missing, or
  *   the release has a static import cycle).
  * - `UNVERIFIED_LOAD`: something asked the federation runtime for a file of the release by URL
- *   instead of through the verified modules (a classic script or a preload).
+ *   instead of from its verified bytes (a script or a preload).
  */
 export type HotUpdateErrorCode =
   | "BAD_MANIFEST"

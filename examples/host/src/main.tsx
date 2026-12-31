@@ -4,6 +4,8 @@ import { createMicroHost, type MicroError, type MicroPlugin } from "@js-stack/mi
 import { MiniApp } from "@js-stack/micro/solid";
 import { createHotUpdate, webCrypto, type HotUpdateStatus, type Launch } from "@js-stack/hot-update";
 import { jsCrypto } from "@js-stack/hot-update/js-crypto";
+import { localStorageFallback } from "@js-stack/hot-update/local-storage";
+import { scriptRemotes } from "@js-stack/hot-update/script";
 
 // Query parameters of the example page:
 // - ?direct: load hello from its own server (http://localhost:5181) without hot-update.
@@ -12,6 +14,9 @@ import { jsCrypto } from "@js-stack/hot-update/js-crypto";
 // - ?jscrypto: verify with the JavaScript fallback instead of crypto.subtle.
 const params = new URLSearchParams(location.search);
 const direct = params.has("direct");
+// The build for webOS 4 (scripts/webos4-check.mjs): hello is a plain script there, run by a script tag,
+// and a version IndexedDB has no room for is kept in localStorage.
+const webos4 = import.meta.env.VITE_WEBOS4 === "1";
 const manifest = import.meta.env.VITE_HELLO_MANIFEST || "http://localhost:5181/mf-manifest.json";
 
 const [status, setStatus] = createSignal<HotUpdateStatus>({ state: "idle" });
@@ -31,6 +36,7 @@ const updates = createHotUpdate({
   readyTimeout: Number(params.get("readyTimeout") || 5000),
   crypto: params.has("jscrypto") ? jsCrypto : webCrypto() || jsCrypto,
   onStatus: setStatus,
+  ...(webos4 ? { moduleEnv: scriptRemotes(), store: localStorageFallback() } : {}),
 });
 if (!direct) updates.start().then(setLaunch);
 

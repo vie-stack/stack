@@ -38,6 +38,8 @@ jobs:
       - run: pnpm backdrop:check
       # The built example in headless Chrome (the runner's /usr/bin/google-chrome).
       - run: pnpm example:check
+      # The example built for webOS 4 (Chrome 53, plain scripts) and opened from file:, as a packaged app.
+      - run: pnpm webos4:check
 
   # The renderer bench as an Android app: the debug APK of tvs build android, for the emulator's ABI.
   android:

@@ -63,7 +63,10 @@ export interface HotUpdateOptions {
   reload?: () => void;
   /** Called with every status change. */
   onStatus?: (status: HotUpdateStatus) => void;
-  /** How modules are made from verified bytes. Default: `blob:` URLs and `import()`. For tests. */
+  /**
+   * How a release runs from verified bytes. Default: ES modules, by `blob:` URLs and `import()`. Pass
+   * `scriptRemotes()` of `@js-stack/hot-update/script` for mini apps built as plain scripts.
+   */
   moduleEnv?: ModuleEnv;
 }
 
@@ -170,6 +173,7 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
   const read = options.read || readUrl;
   const crypto = options.crypto || webCrypto();
   const store = options.store || indexedDbStore();
+  const env = options.moduleEnv || browserEnv();
 
   let current: HotUpdateStatus = { state: "idle" };
   let state: AppState | undefined;
@@ -217,7 +221,13 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
   }
 
   async function verify(text: string, ch?: string) {
-    return verifyManifest(text, { publicKeys: options.publicKeys, crypto: needCrypto(), app, channel: ch });
+    return verifyManifest(text, {
+      publicKeys: options.publicKeys,
+      crypto: needCrypto(),
+      app,
+      channel: ch,
+      format: env.format,
+    });
   }
 
   function readBuiltinText() {
@@ -384,10 +394,7 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
     async loadEntry({ remoteInfo }) {
       const p = owns(remoteInfo.entry);
       if (!p) return;
-      if (!p.modules) {
-        const env = options.moduleEnv || browserEnv();
-        p.modules = createModules(p.release, (path) => p.files[path], p.base, env);
-      }
+      if (!p.modules) p.modules = createModules(p.release, (path) => p.files[path], p.base, env);
       return (await p.modules.importEntry()) as never;
     },
     createScript({ url }) {
@@ -399,11 +406,7 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
   };
 
   function unverified(url: string) {
-    return err(
-      "UNVERIFIED_LOAD",
-      `the federation runtime asked for ${url} by URL; hot-update only runs ES module releases ` +
-        `through their verified modules.`,
-    );
+    return err("UNVERIFIED_LOAD", `the federation runtime asked for ${url} by URL, unverified.`);
   }
 
   async function runCheck(): Promise<HotUpdateStatus> {
@@ -498,7 +501,15 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
         set({ state: "downloading", version: release.version, done, total });
       }
     };
-    await Promise.all([worker(), worker(), worker()]);
+    // A failure waits for the files on their way: one that ends later would say "downloading" again.
+    let failed: unknown;
+    const work = () =>
+      worker().catch((error) => {
+        next = missing.length;
+        failed = failed || error;
+      });
+    await Promise.all([work(), work(), work()]);
+    if (failed) throw failed;
   }
 
   // Drops this mini app's stored versions nothing points at any more, then the files no stored

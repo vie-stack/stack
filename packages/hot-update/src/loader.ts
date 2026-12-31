@@ -73,8 +73,10 @@ export function loadOrder(files: ReleaseFile[]): ReleaseFile[] {
 export interface ModuleEnv {
   /** Makes a URL for the bytes or text (default `URL.createObjectURL(new Blob(...))`). */
   createUrl(data: Uint8Array | string, type: string): string;
-  /** Imports a module by URL (default `import()`). */
-  importModule(url: string): Promise<unknown>;
+  /** Runs the remote entry `release` names, from its URL (default `import()`), and gives its container. */
+  importModule(url: string, release: LoadableRelease): Promise<unknown>;
+  /** The `format` of the manifests whose releases it runs. Default `MANIFEST_FORMAT`. */
+  format?: string;
   /** Where the registry lives (default `self`). */
   global: Record<string, unknown>;
 }
@@ -94,6 +96,7 @@ export interface LoadableRelease {
   version: string;
   files: ReleaseFile[];
   remoteEntry: string;
+  globalName?: string;
 }
 
 /** The modules of one release, made from verified bytes. */
@@ -173,6 +176,6 @@ export function createModules(
   }
   return {
     urls,
-    importEntry: () => env.importModule(urls[release.remoteEntry]),
+    importEntry: () => env.importModule(urls[release.remoteEntry], release),
   };
 }

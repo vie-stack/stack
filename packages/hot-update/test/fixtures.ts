@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { IDBFactory } from "fake-indexeddb";
@@ -70,6 +70,27 @@ export function fakeDist(dir: string, version: string, options: { solid?: string
   });
 }
 
+/**
+ * The same mini app as one plain script, as `microFederation({ preset: "webos4" })` leaves it: it sets the
+ * global `hello`, and names its style sheet from its own address.
+ */
+export function fakeScriptDist(dir: string, version: string) {
+  fakeDist(dir, version);
+  const manifest = JSON.parse(readFileSync(join(dir, "mf-manifest.json"), "utf8"));
+  manifest.metaData.remoteEntry.type = "global";
+  writeTree(dir, {
+    "mf-manifest.json": JSON.stringify(manifest),
+    "remoteEntry.js": [
+      `self["hello"]=(function(__jsStackMeta){`,
+      `var css = new URL("./assets/style.css",__jsStackMeta.url).href;`,
+      `return { init: function () {}, get: function () { return Promise.resolve(function () {`,
+      `  return { default: { meta: { name: "hello", version: ${JSON.stringify(version)}, title: css }, mount: function () {} } }; }); } };`,
+      `})({url:document.currentScript&&document.currentScript.src||location.href});`,
+    ].join("\n"),
+  });
+  for (const chunk of ["assets/part.js", "assets/lazy.js"]) rmSync(join(dir, chunk));
+}
+
 /** One signing key, made once per test file. */
 export function testKey(keyId = "test") {
   const { privateKey, publicKey } = generateKeys();
@@ -80,7 +101,10 @@ export function testKey(keyId = "test") {
  * An app's release folders: `builtin` (1.0.0, in the "store package") and `cdn` with versions
  * built on demand. `read` serves both as the client would see them.
  */
-export function releaseSetup(key = testKey()) {
+export function releaseSetup(
+  key = testKey(),
+  dist: (dir: string, version: string, o?: { solid?: string }) => void = fakeDist,
+) {
   const root = tempDir();
   const builtinDir = join(root, "app/builtin/hello");
   const cdnDir = join(root, "cdn/hello");
@@ -90,7 +114,7 @@ export function releaseSetup(key = testKey()) {
   const built: Record<string, true> = {};
   const sign = { privateKey: key.privateKey, keyId: key.keyId };
 
-  fakeDist(join(src, "1.0.0"), "1.0.0");
+  dist(join(src, "1.0.0"), "1.0.0");
   buildRelease({ dir: join(src, "1.0.0"), out: builtinDir, version: "1.0.0", channel: "builtin", ...sign });
 
   const setup = {
@@ -106,7 +130,7 @@ export function releaseSetup(key = testKey()) {
       opts: { rollout?: number; killSwitch?: boolean; minShell?: string; solid?: string } = {},
     ) {
       if (!built[version]) {
-        fakeDist(join(src, version), version, { solid: opts.solid });
+        dist(join(src, version), version, { solid: opts.solid });
         buildRelease({ dir: join(src, version), out: cdnDir, version, minShell: opts.minShell });
         built[version] = true;
       }
@@ -182,4 +206,68 @@ export async function until(ok: () => boolean, ms = 3000) {
     if (Date.now() > end) throw new Error("timed out");
     await new Promise((r) => setTimeout(r, 5));
   }
+}
+
+/**
+ * The IndexedDB of a packaged app on webOS 4 (Chrome 53, a `file:` page): it opens and reads, and refuses a
+ * write with QuotaExceededError when `takes` (its key, its bytes) says so. By default every one, one
+ * byte too; the TV also took 1 to 100 KB and refused 200, and that changes from run to run.
+ */
+export function limitedIdb(takes: (key: string, bytes: number) => boolean = () => false): IDBFactory {
+  const idb = new IDBFactory();
+  const open = idb.open.bind(idb);
+  idb.open = (name, version) => {
+    const req = open(name, version);
+    req.addEventListener("success", () => {
+      const db = req.result;
+      const transaction = db.transaction.bind(db);
+      db.transaction = (stores, mode) => {
+        const t = transaction(stores, mode);
+        const objectStore = t.objectStore.bind(t);
+        t.objectStore = (s) => {
+          const o = objectStore(s);
+          const put = o.put.bind(o);
+          o.put = (value, key) => {
+            const size = value && value.byteLength !== undefined ? value.byteLength : JSON.stringify(value).length;
+            if (!takes(String(key), size)) {
+              const quota = new DOMException("Encountered full disk while committing.", "QuotaExceededError");
+              Object.defineProperty(t, "error", { value: quota });
+              queueMicrotask(() => t.abort());
+            }
+            return put(value, key);
+          };
+          return o;
+        };
+        return t;
+      };
+    });
+    return req;
+  };
+  return idb;
+}
+
+/** A browser's localStorage: `quota` bytes, 2 for each character of a key or a value. */
+export function fakeStorage(quota = 10 * 1024 * 1024) {
+  const map = new Map<string, string>();
+  const used = () => {
+    let n = 0;
+    map.forEach((v, k) => (n += 2 * (k.length + v.length)));
+    return n;
+  };
+  const storage: Storage = {
+    get length() {
+      return map.size;
+    },
+    key: (i) => Array.from(map.keys())[i] ?? null,
+    getItem: (k) => map.get(k) ?? null,
+    setItem(k, v) {
+      const had = map.get(k);
+      if (used() - (had === undefined ? 0 : 2 * (k.length + had.length)) + 2 * (k.length + v.length) > quota)
+        throw new DOMException("exceeded the quota", "QuotaExceededError");
+      map.set(k, v);
+    },
+    removeItem: (k) => void map.delete(k),
+    clear: () => map.clear(),
+  };
+  return { storage, map, used };
 }
