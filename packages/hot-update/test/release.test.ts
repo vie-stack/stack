@@ -133,7 +133,7 @@ describe("buildRelease", () => {
   it("records a plain script remote, its global and its links, and signs it with a format of its own", () => {
     const dir = tempDir();
     const out = join(dir, "out");
-    fakeScriptDist(join(dir, "dist"), "1.0.0");
+    fakeScriptDist(join(dir, "dist"), "1.0.0", { links: true });
     const sign = { channel: "production", privateKey: testKey().privateKey };
     const built = buildRelease({ dir: join(dir, "dist"), out, version: "1.0.0", ...sign });
     expect(built.release).toMatchObject({ remoteEntry: "remoteEntry.js", remoteType: "script", globalName: "hello" });
@@ -142,6 +142,11 @@ describe("buildRelease", () => {
     expect(JSON.parse(built.signed!.payload)).toMatchObject({ remoteType: "script", globalName: "hello" });
     const entry = built.release.files.find((f) => f.path === "remoteEntry.js")!;
     expect(entry.links!.map((l) => l[0])).toEqual(["u"]);
+    // One that asks its script tag for its files needs no link: its text stays as it is.
+    fakeScriptDist(join(dir, "asks"), "1.0.0");
+    const asks = buildRelease({ dir: join(dir, "asks"), out: join(dir, "out3"), version: "1.0.0" });
+    expect(asks.release.files.find((f) => f.path === "remoteEntry.js")).not.toHaveProperty("links");
+    expect(asks.warnings).toEqual([]);
     // An ES module release keeps its format and says nothing new.
     fakeDist(join(dir, "module"), "1.0.0");
     const module = buildRelease({ dir: join(dir, "module"), out: join(dir, "out2"), version: "1.0.0", ...sign });
@@ -174,7 +179,7 @@ describe("buildRelease", () => {
   it("refuses a plain script remote that could load code by URL: another chunk, or an import()", () => {
     const dir = tempDir();
     const build = () => buildRelease({ dir, out: join(tempDir(), "out"), version: "1.0.0" });
-    fakeScriptDist(dir, "1.0.0");
+    fakeScriptDist(dir, "1.0.0", { links: true });
     writeTree(dir, { "assets/chunk.js": "self.chunk = 1;" });
     expect(build).toThrow(/assets\/chunk.js: a plain script remote is one file/);
     fakeScriptDist(tempDir(), "1.0.0");

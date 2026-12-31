@@ -46,7 +46,7 @@ export const USAGE = `hot-update: build, sign and check releases of a mini app o
       kill switch on (--kill-switch) or off (without it), or point the channel back at an older
       version (a rollback; the manifest gets a higher seq, so devices take it).
 
-  hot-update csp --cdn <origin> [--html <built index.html>]
+  hot-update csp --cdn <origin> [--html <built index.html>] [--cached-scripts]
       Prints the Content-Security-Policy the store package needs: the CDN in connect-src, blob:
       for scripts, styles, images, fonts and media (the verified files run from blob: URLs), and
       a hash for each inline script of --html (the shell's index.html: the legacy polyfills).
@@ -83,6 +83,7 @@ export async function main(argv: string[], log = console.log, error = console.er
       "public-key": { type: "string" },
       cdn: { type: "string" },
       html: { type: "string" },
+      "cached-scripts": { type: "boolean" },
     },
     strict: true,
   });
@@ -170,7 +171,8 @@ export async function main(argv: string[], log = console.log, error = console.er
     return 0;
   }
   if (command === "csp") {
-    log(contentSecurityPolicy(required("cdn"), values.html ? readFileSync(values.html, "utf8") : undefined));
+    const html = values.html ? readFileSync(values.html, "utf8") : undefined;
+    log(contentSecurityPolicy(required("cdn"), html, !!values["cached-scripts"]));
     return 0;
   }
   if (command === "verify") {

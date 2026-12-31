@@ -1,7 +1,9 @@
 // @js-stack/hot-update: updates of a TV app's mini apps without a store release, as a plugin of the
 // @js-stack/micro host. Optional parts are subpaths: `@js-stack/hot-update/js-crypto` (SHA-256 and
 // ECDSA P-256 in JavaScript, for engines without crypto.subtle), `@js-stack/hot-update/script` (mini
-// apps built as plain scripts, for engines without import()), `@js-stack/hot-update/local-storage` (a
+// apps built as plain scripts, for engines without import()), `@js-stack/hot-update/cached-script` (the
+// same, their compiled code kept by the engine), `@js-stack/hot-update/builtin` (`goBackToBuiltin`: back
+// to the built-in version), `@js-stack/hot-update/local-storage` (a
 // store that goes on in localStorage where IndexedDB has no room), `@js-stack/hot-update/tauri` (the
 // whole web bundle of a desktop or phone app built by tvs) and `@js-stack/hot-update/node`
 // (building and signing releases, the `hot-update` CLI; Node only).

@@ -59,6 +59,8 @@ Rules when changing it:
   and `runCheck` takes a channel's version that is not newer as the built-in one. `open` wraps the container of a
   stored version: whatever throws in it while it loads goes to `fallBack`, which marks it bad and runs the
   built-in one behind the same container.
+- `HotUpdate.edit` is the one way for a subpath to change the state (`goBackToBuiltin` in `src/builtin.ts`): it runs
+  after a running check, and gives the built-in version only while nothing was loaded.
 - `decideLaunch` stays pure (tests in `test/select.test.ts`); state changes outside it go through
   `save()` (serialized writes).
 - Errors are `HotUpdateError` with a code from `HotUpdateErrorCode`; a new code goes into the
@@ -76,8 +78,13 @@ it by `remoteEntry.type` (`SCRIPT_TYPES`), records `remoteType: "script"` and `g
 `publishChannel` signs it as `SCRIPT_MANIFEST_FORMAT`; `ModuleEnv.format` tells `verifyManifest` which of the two
 formats the app reads, so each kind of app refuses the other's releases at the check. `scriptRemotes()` gets the
 same `blob:` URLs from `createModules` as ES modules do, after the same checks: never add a path that skips them.
-`findLinks` parses the script (`script: true`) and finds `new URL(x, __jsStackMeta.url)`, which is what the
-preset writes for `import.meta` (`SCRIPT_META`, the same name in micro's `src/node/classic.ts`: change both).
+The script asks its own tag for its files (`document.currentScript.__jsStackFile`, `SCRIPT_FILES` in `src/script.ts`,
+read by what micro's `src/node/classic.ts` writes: change both), so its text is the same wherever it runs from. An
+older build has `new URL(x, __jsStackMeta.url)` (`SCRIPT_META`), which `findLinks` (`script: true`) records as links.
+`cachedScripts()` (`src/cached-script.ts`) runs an entry with no links from its CDN URL with `integrity`, `crossorigin`
+and `async = false`: Chromium keeps compiled code only of a script with an http(s) URL, and Chromium 53 of none that
+is async (measure with a trace: `V8.CompileCode`, `V8.CompileDeserialize`). Whatever fails there but the script's own
+throw ends in the `blob:` copy.
 Another `.js` file or an `import()` is an error: it would load by URL. SystemJS is not supported (rolldown writes
 no such format).
 
