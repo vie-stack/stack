@@ -1,9 +1,9 @@
 import { createInstance } from "@module-federation/runtime";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMicroHost } from "@js-stack/micro";
 import { createHotUpdate, type HotUpdateOptions, type HotUpdateStatus } from "@js-stack/hot-update";
 import { jsCrypto } from "@js-stack/hot-update/js-crypto";
-import { fakeModules, fakeTv, releaseSetup, until } from "./fixtures";
+import { fakeModules, fakeTv, oldFetch, releaseSetup, until } from "./fixtures";
 
 let run = 0;
 
@@ -75,12 +75,13 @@ describe("createHotUpdate", () => {
     const tv = fakeTv();
     setup.publish("2.0.0");
     let files = 0;
+    let bad = "";
     const app = launch(setup, tv, {
       read: async (url) => {
         const data = await setup.read(url);
         if (!url.startsWith(setup.cdnUrl + "files/")) return data;
         files++;
-        if (files === 1) return data.slice(1);
+        if (url === (bad ||= url)) return data.slice(1);
         await new Promise((r) => setTimeout(r, 20));
         return data;
       },
@@ -88,8 +89,8 @@ describe("createHotUpdate", () => {
     expect(await app.updates.check()).toMatchObject({ state: "error", error: { code: "BAD_FILE" } });
     await new Promise((r) => setTimeout(r, 60));
     expect(app.updates.status()).toMatchObject({ state: "error", error: { code: "BAD_FILE" } });
-    // The three on their way, and none after the failure.
-    expect(files).toBe(3);
+    // The three on their way, the refused one once more, and none after the failure.
+    expect(files).toBe(4);
   });
 
   it("a store update with a newer built-in version, or the same: it runs, offline too, and the kept one goes", async () => {
@@ -187,6 +188,64 @@ describe("createHotUpdate", () => {
     );
     // Nothing became pending: the next launch still runs the built-in copy.
     expect(await launch(setup, tv).version()).toBe("1.0.0");
+  });
+
+  describe("an engine whose fetch has no cache option, and a CDN that lets everything be kept for a year", () => {
+    /** A TV with its HTTP cache; `damage` changes a byte of every file while it is on. */
+    function oldTv() {
+      const setup = releaseSetup();
+      const tv = fakeTv();
+      const cdn = { damage: false };
+      const old = oldFetch(async (url) => {
+        const data = await setup.read(url);
+        if (cdn.damage && url.includes("/files/")) data[0] ^= 1;
+        return data;
+      });
+      vi.stubGlobal("fetch", old.fetch);
+      vi.stubGlobal("Request", old.Request);
+      const files = () => old.asked.filter((u) => u.startsWith(setup.cdnUrl + "files/"));
+      return { setup, cdn, asked: old.asked, files, open: () => launch(setup, tv, { read: undefined }) };
+    }
+    afterEach(() => void vi.unstubAllGlobals());
+
+    it("a damaged file kept in the HTTP cache is asked for again, past the cache, once the CDN is repaired", async () => {
+      const { setup, cdn, asked, files, open } = oldTv();
+      setup.publish("2.0.0");
+      cdn.damage = true;
+      expect(await open().updates.check()).toMatchObject({ state: "error", error: { code: "BAD_FILE" } });
+      const damaged = files().filter((u) => !u.includes("?"));
+      cdn.damage = false;
+      asked.length = 0;
+      expect(await open().updates.check()).toEqual({ state: "ready", version: "2.0.0" });
+      // Each damaged one once, by a new URL; the others by their own.
+      const again = files().filter((u) => u.includes("?"));
+      expect(again.map((u) => u.split("?")[0]).sort()).toEqual(damaged.sort());
+      expect(await open().version()).toBe("2.0.0");
+    });
+
+    it("a good file is asked for once, by its own URL", async () => {
+      const { setup, files, open } = oldTv();
+      setup.publish("2.0.0");
+      expect(await open().updates.check()).toMatchObject({ state: "ready" });
+      expect(files().length).toBeGreaterThan(1);
+      expect(files().filter((u) => u.includes("?"))).toEqual([]);
+    });
+
+    it("an old channel in the HTTP cache does not hide a new version", async () => {
+      const { setup, open } = oldTv();
+      setup.publish("2.0.0");
+      expect(await open().updates.check()).toEqual({ state: "ready", version: "2.0.0" });
+      setup.publish("3.0.0");
+      expect(await open().updates.check()).toEqual({ state: "ready", version: "3.0.0" });
+    });
+  });
+
+  it("an engine with the cache option asks for the channel by its own URL", async () => {
+    const setup = releaseSetup();
+    setup.publish("2.0.0");
+    await launch(setup, fakeTv()).updates.check();
+    const url = setup.cdnUrl + "production.json";
+    expect(setup.reads).toContain(url);
   });
 
   it("refuses an older signed manifest served again (seq)", async () => {

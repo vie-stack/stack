@@ -23,6 +23,8 @@ let control: string;
 let sri: boolean;
 /** What the script tag of an http(s) URL does: run, or nothing (a slow network). */
 let slow: boolean;
+/** `fetch` has no `cache` option, and takes what the HTTP cache has. */
+let old: boolean;
 
 beforeEach(() => {
   setup = releaseSetup(undefined, fakeScriptDist);
@@ -32,6 +34,7 @@ beforeEach(() => {
   control = "public, max-age=31536000, immutable";
   sri = true;
   slow = false;
+  old = false;
   const page = {
     currentScript: null as unknown,
     createElement: () => (sri ? { integrity: "" } : {}),
@@ -58,10 +61,12 @@ beforeEach(() => {
   vi.stubGlobal("document", page);
   vi.stubGlobal("location", { href: "file:///app/index.html" });
   vi.stubGlobal("localStorage", fakeStorage().storage);
-  vi.stubGlobal("fetch", async (url: string) => {
-    const data = await setup.read(url).catch(() => undefined);
+  vi.stubGlobal("fetch", async (url: string, init: { integrity?: string } = {}) => {
+    const data = (old && cached.get(url)) || (await setup.read(url).catch(() => undefined));
     if (!data) return new Response(null, { status: 404 });
     if (!/no-store/.test(control)) cached.set(url, data);
+    const hash = "sha256-" + createHash("sha256").update(data).digest("base64");
+    if (init.integrity && init.integrity !== hash) throw new TypeError("Failed to fetch");
     return new Response(data as BodyInit, { headers: control ? { "cache-control": control } : {} });
   });
 });
@@ -204,6 +209,26 @@ describe("cachedScripts", () => {
     const { meta, ran, updates } = await launch(tv);
     expect([meta.version, ran]).toEqual(["1.0.0", ["https", "blob"]]);
     expect(updates.launch()!.rolledBack).toEqual({ from: "2.0.0", to: null, reason: "load-failed" });
+  });
+
+  it("a damaged file in the HTTP cache: an engine that asks again uses it later, one that cannot runs the stored copy", async () => {
+    for (old of [false, true]) {
+      localStorage.clear();
+      cached.clear();
+      const tv = fakeTv();
+      const { url } = entry("2.0.0");
+      const damaged = new TextEncoder().encode("damaged");
+      cached.set(url, damaged);
+      const good = setup.read;
+      if (!old) setup.read = async (u) => (u === url ? damaged : good(u));
+      const first = await launch(tv);
+      expect(await first.updates.check()).toEqual({ state: "ready", version: "2.0.0" });
+      setup.read = good;
+      const second = await launch(tv);
+      expect([second.meta.version, second.ran]).toEqual(["2.0.0", ["blob"]]);
+      await new Promise((r) => setTimeout(r, 20));
+      expect((await launch(tv)).ran).toEqual([old ? "blob" : "https"]);
+    }
   });
 
   it("works with no localStorage: the stored copy runs", async () => {

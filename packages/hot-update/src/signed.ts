@@ -4,6 +4,43 @@ import { fromBase64Url, utf8, type HotCrypto } from "./crypto";
 import { HotUpdateError } from "./errors";
 import type { PublicKeyJwk, SignedManifest } from "./signed-types";
 
+/** Reads a URL's bytes. `fresh`: what a cache has of it will not do, the server must answer. */
+export type ReadUrl = (url: string, fresh?: boolean) => Promise<Uint8Array>;
+
+/** Whether `fetch` has no `cache` option here (Chromium before 64): it takes what the HTTP cache has, whatever is asked. */
+export function ignoresCacheOption(): boolean {
+  return typeof Request === "function" && !("cache" in Request.prototype);
+}
+
+/** `url` with a query no cache has seen. */
+export function freshUrl(url: string): string {
+  return url + (url.indexOf("?") < 0 ? "?" : "&") + "fresh=" + Math.random().toString(36).slice(2);
+}
+
+/**
+ * Reads a file of a release and checks it (`check` throws a `HotUpdateError`). One that is refused or does not
+ * come is asked for once more, `fresh`: a cache may keep a damaged answer for as long as the good one, and a
+ * file's name never changes. Throws what the check said, when it said something.
+ */
+export async function readChecked(
+  read: ReadUrl,
+  url: string,
+  check: (data: Uint8Array) => Promise<void>,
+): Promise<Uint8Array> {
+  const attempt = async (fresh?: boolean) => {
+    const data = await read(url, fresh);
+    await check(data);
+    return data;
+  };
+  try {
+    return await attempt();
+  } catch (first) {
+    return attempt(true).catch((error) => {
+      throw first instanceof HotUpdateError ? first : error;
+    });
+  }
+}
+
 /** What `verifyManifest` and `verifyAppManifest` check the payload against. */
 export interface VerifyOptions {
   /** The public keys the app trusts, by key id. */

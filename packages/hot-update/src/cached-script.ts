@@ -21,7 +21,7 @@ export interface CachedScriptsOptions {
   url: string;
   /**
    * Milliseconds the script has to come from the HTTP cache at a launch. When it does not (the engine dropped
-   * it, and the network is slow) the stored copy runs. Default `1500`.
+   * it, and the network is slow) the stored copy runs. Default `500`.
    */
   timeout?: number;
   /** Milliseconds after a stored copy ran at which its file is put in the HTTP cache, for the next launch. Default `10000`. */
@@ -29,6 +29,7 @@ export interface CachedScriptsOptions {
 }
 
 const DAY = 86400;
+const base64 = (hex: string) => btoa(hex.replace(/../g, (h) => String.fromCharCode(parseInt(h, 16))));
 /** How many files' names are kept: the versions of a few releases. */
 const NAMES = 6;
 
@@ -49,7 +50,7 @@ const NAMES = 6;
  */
 export function cachedScripts(options: CachedScriptsOptions): Required<Pick<HotUpdateOptions, "moduleEnv" | "read">> {
   const env = scriptRemotes();
-  const timeout = options.timeout === undefined ? 1500 : options.timeout;
+  const timeout = options.timeout === undefined ? 500 : options.timeout;
   const warmAfter = options.warmAfter === undefined ? 10000 : options.warmAfter;
   const files = new URL(options.url.replace(/\/?$/, "/") + "files/", location.href).href;
   const key = "js-stack-hot-update:scripts:" + files;
@@ -76,17 +77,25 @@ export function cachedScripts(options: CachedScriptsOptions): Required<Pick<HotU
     }
   }
 
-  async function read(url: string): Promise<Uint8Array> {
+  async function read(url: string, fresh?: boolean): Promise<Uint8Array> {
     const { href } = new URL(url, location.href);
-    if (href.indexOf(files) !== 0 || !/^http.*\.js$/.test(href)) return readUrl(url);
+    if (href.indexOf(files) !== 0 || !/^http.*\.js$/.test(href)) return readUrl(url, fresh);
+    const name = href.slice(files.length);
+    // What the HTTP cache has under the script's own URL was refused: the script does not run from there.
+    if (fresh) {
+      note(name);
+      return readUrl(url, true);
+    }
     // "reload" asks the server, and puts what it gives in the HTTP cache (Chromium before 64 has no such option,
-    // and does both by itself for a file it does not have).
-    const response = await fetch(url, { cache: "reload" });
+    // and does both by itself for a file it does not have). The name is the hash: other bytes are refused, so
+    // that they are not taken for the script.
+    const integrity = "sha256-" + base64(name.replace(/\..*/, ""));
+    const response = await fetch(url, { cache: "reload", integrity });
     if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
     const data = new Uint8Array(await response.arrayBuffer());
     const control = response.headers.get("cache-control") || "";
     const age = /max-age=(\d+)/.exec(control);
-    note(href.slice(files.length), age && Number(age[1]) >= DAY && !/no-store|no-cache/.test(control) ? 1 : 0);
+    note(name, age && Number(age[1]) >= DAY && !/no-store|no-cache/.test(control) ? 1 : 0);
     return data;
   }
 
@@ -95,8 +104,7 @@ export function cachedScripts(options: CachedScriptsOptions): Required<Pick<HotU
       // One that comes after this runs too, and only makes a container nobody asks for.
       const timer = setTimeout(() => reject(new Error("late")), timeout);
       runScript(files + name, args[1], args[2], (script) => {
-        const bytes = sha256.replace(/../g, (hex) => String.fromCharCode(parseInt(hex, 16)));
-        script.integrity = "sha256-" + btoa(bytes);
+        script.integrity = "sha256-" + base64(sha256);
         script.crossOrigin = "anonymous";
         // Chromium parses an async script while it loads, and then keeps no compiled code of it.
         script.async = false;

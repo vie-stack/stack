@@ -167,6 +167,7 @@ export function releaseSetup(
     async read(url: string): Promise<Uint8Array> {
       reads.push(url);
       let path: string | undefined;
+      url = url.split("?")[0];
       if (url.startsWith(setup.builtinUrl)) path = join(builtinDir, url.slice(setup.builtinUrl.length));
       else if (url.startsWith(setup.cdnUrl)) {
         if (offline) throw new Error("offline");
@@ -182,6 +183,23 @@ export function releaseSetup(
     },
   };
   return setup;
+}
+
+/**
+ * `fetch` of Chromium before 64: it knows no `cache` option, and its HTTP cache keeps every answer for good.
+ * `server` answers what it does not have; `asked` lists those requests.
+ */
+export function oldFetch(server: (url: string) => Promise<Uint8Array>) {
+  const cache = new Map<string, Uint8Array>();
+  const asked: string[] = [];
+  const fetch = async (url: string) => {
+    if (!cache.has(url)) {
+      asked.push(url);
+      cache.set(url, await server(url));
+    }
+    return new Response(cache.get(url) as BodyInit);
+  };
+  return { fetch, asked, Request: class {} };
 }
 
 /** A fresh fake IndexedDB: one "TV". `store()` opens it again, as a new launch does. */

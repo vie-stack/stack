@@ -18,6 +18,7 @@
 // 9. The app itself is updated to a newer built-in version, with no network: that one runs, not the kept one.
 // 10. Back to the built-in version by the app's own call.
 // 11. With ?cached the stored version's script runs from its URL, out of the HTTP cache, with no request.
+// 12. A script the CDN damaged once, kept in the HTTP cache for a year: the next start after the repair gets it.
 //
 // Chrome is driven by its debugging protocol, so CHROME_PATH may be a real Chromium 53 (a window opens: it has
 // no headless mode). On a newer one the built-ins Chrome 53 lacks are taken away before the page's scripts
@@ -56,7 +57,9 @@ const work = mkdtempSync(join(tmpdir(), "webos4-check-"));
 const cdn = join(work, "cdn");
 const app = join(work, "app");
 let tampered = false;
-/** How many times each file was asked for with ?cached. */
+/** Whether the CDN's `/damaged/` still changes a byte of each script. */
+let damaged = true;
+/** How many times each file of `/cached/` and `/damaged/` was asked for. */
 const asked = {};
 const server = createServer((req, res) => {
   const path = new URL(req.url, "http://x").pathname;
@@ -64,7 +67,7 @@ const server = createServer((req, res) => {
     ? join(work, "2.0.0", path.slice("/direct/".length))
     : path.startsWith("/broken/")
       ? join(work, "cdn-broken", path.slice("/broken/".length))
-      : join(cdn, path.replace(/^\/(good|bad|slow|cached)\//, "/"));
+      : join(cdn, path.replace(/^\/(good|bad|slow|cached|damaged)\//, "/"));
   if (!existsSync(file)) return void res.writeHead(404, { "access-control-allow-origin": "*" }).end();
   let data = readFileSync(file);
   if (req.url.startsWith("/bad/") && file.endsWith(".js")) {
@@ -72,9 +75,10 @@ const server = createServer((req, res) => {
     data = Buffer.from(data.toString().replace("Hello, ", "Hacks, "));
     tampered = true;
   }
-  if (path.startsWith("/cached/")) asked[path] = (asked[path] || 0) + 1;
+  if (damaged && path.startsWith("/damaged/") && file.endsWith(".js")) data[data.length - 2] ^= 1;
+  if (/^\/(cached|damaged)\//.test(path)) asked[path] = (asked[path] || 0) + 1;
   // A CDN's headers: what is in files/ never changes.
-  const keep = path.startsWith("/cached/files/") ? "public, max-age=31536000, immutable" : "no-store";
+  const keep = /^\/(cached\/files|damaged)\//.test(path) ? "public, max-age=31536000, immutable" : "no-store";
   const send = () => res.writeHead(200, { "access-control-allow-origin": "*", "cache-control": keep }).end(data);
   setTimeout(send, path.startsWith("/slow/files/") ? 3000 : 0);
 });
@@ -365,7 +369,7 @@ async function cached() {
   try {
     await page.go();
     await page.until(has("#update", "2.0.0 is ready"), "?cached: the download");
-    const entry = Object.keys(asked).filter((path) => path.endsWith(".js"));
+    const entry = Object.keys(asked).filter((path) => /^\/cached\/.*\.js$/.test(path));
     for (let i = 0; i < 3; i++) {
       await page.go();
       await page.until(shows(".hello .version", "v2.0.0"), "?cached: the stored version");
@@ -379,6 +383,38 @@ async function cached() {
     check(page.errors.length === 0, `?cached: no uncaught error (${page.errors.join("; ") || "none"})`);
   } finally {
     await page.close();
+  }
+}
+
+/**
+ * A CDN that damaged a script once, and let it be kept for a year: once it is repaired, the next start gets the
+ * good one. Its channel may be kept as long.
+ */
+async function repaired() {
+  for (const query of ["", "cached&"]) {
+    const name = `a damaged file in the HTTP cache${query && " (?cached)"}`;
+    for (const path in asked) if (path.startsWith("/damaged/")) delete asked[path];
+    damaged = true;
+    const page = await open(at("good", `?${query}cdn=${origin}/damaged/`), [OLD_ENGINE]);
+    try {
+      await page.go();
+      await page.until(has("#update", "error BAD_FILE"), `${name}: it is refused`);
+      damaged = false;
+      const before = { ...asked };
+      await page.go();
+      await page.until(has("#update", "2.0.0 is ready"), `${name}: the start after the repair`);
+      const more = Object.keys(asked).filter((path) => asked[path] !== before[path]);
+      const once = more.every((path) => asked[path] === (before[path] || 0) + 1);
+      check(
+        once && more.some((p) => p.endsWith(".js")) && more.some((p) => p.endsWith("production.json")),
+        `${name}: the next start asks once for the script and the channel (${more.length} requests)`,
+      );
+      await page.go();
+      await page.until(shows(".hello .version", "v2.0.0"), `${name}: the repaired version`);
+      check(true, `${name}: 2.0.0 runs`);
+    } finally {
+      await page.close();
+    }
   }
 }
 
@@ -465,7 +501,7 @@ try {
   }
   await Promise.all([atStart(), noSubtle()]);
   await Promise.all([update("IndexedDB", false), update("no room in IndexedDB", true), tamper()]);
-  await Promise.all([direct(), faults(), cached()]);
+  await Promise.all([direct(), faults(), cached(), repaired()]);
 } catch (error) {
   check(false, error.stack || String(error));
 } finally {

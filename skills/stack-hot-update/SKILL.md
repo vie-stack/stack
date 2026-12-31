@@ -64,6 +64,8 @@ Rules when changing it:
   again).
 - `HotUpdate.edit` is the one way for a subpath to change the state (`goBackToBuiltin` in `src/builtin.ts`): it runs
   after a running check, and gives the built-in version only while nothing was loaded.
+- Chromium before 64 ignores the `cache` option of `fetch`: nothing may rely on it alone. Files go through `readChecked`
+  (`src/signed.ts`: once more with `fresh` when refused), the channel with `ignoresCacheOption()`.
 - `decideLaunch` stays pure (tests in `test/select.test.ts`); state changes outside it go through
   `save()` (serialized writes).
 - Errors are `HotUpdateError` with a code from `HotUpdateErrorCode`; a new code goes into the

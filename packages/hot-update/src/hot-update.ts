@@ -3,6 +3,7 @@ import { webCrypto, type HotCrypto } from "./crypto";
 import { HotUpdateError } from "./errors";
 import { browserEnv, createModules, type ModuleEnv, type ReleaseModules } from "./loader";
 import { storedName, verifyManifest } from "./manifest";
+import { freshUrl, ignoresCacheOption, readChecked, type ReadUrl } from "./signed";
 import { inRollout } from "./rollout";
 import {
   decideLaunch,
@@ -56,8 +57,11 @@ export interface HotUpdateOptions {
   crypto?: HotCrypto;
   /** Where versions are kept. Default {@link indexedDbStore}. */
   store?: HotStore;
-  /** Reads a URL's bytes. Default: `fetch`, or `XMLHttpRequest` for `file:` URLs. */
-  read?: (url: string) => Promise<Uint8Array>;
+  /**
+   * Reads a URL's bytes. Default {@link readUrl}: `fetch`, or `XMLHttpRequest` for `file:` URLs. With `fresh`
+   * the answer must come from the server, not from a cache (a file that was refused is asked for again so).
+   */
+  read?: ReadUrl;
   /** Hash every file again at each launch before it runs (catches a corrupted store). Default `true`. */
   verifyOnLaunch?: boolean;
   /** Reloads the app (for `applyNow()`). Default `location.reload()`. */
@@ -336,9 +340,9 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
     const files: Record<string, Uint8Array> = {};
     await Promise.all(
       release.files.map(async (f) => {
-        const data = await read(builtin + "files/" + storedName(f));
-        if (crypto) await checkFile(f, data);
-        files[f.path] = data;
+        files[f.path] = await readChecked(read, builtin + "files/" + storedName(f), async (data) => {
+          if (crypto) await checkFile(f, data);
+        });
       }),
     );
     return { release, files, base: virtualBase(release.version), source: "builtin" };
@@ -501,7 +505,7 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
     set({ state: "checking" });
     let text: string;
     try {
-      text = decode(await read(url + channel + ".json"));
+      text = decode(await read(url + channel + ".json", ignoresCacheOption()));
     } catch (error) {
       return set({ state: "error", error: err("DOWNLOAD_FAILED", `the ${channel} manifest did not load.`, error) });
     }
@@ -578,11 +582,11 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
         const f = missing[next++];
         let data: Uint8Array;
         try {
-          data = await read(url + "files/" + storedName(f));
+          data = await readChecked(read, url + "files/" + storedName(f), (data) => checkFile(f, data));
         } catch (error) {
+          if (error instanceof HotUpdateError) throw error;
           throw err("DOWNLOAD_FAILED", `"${f.path}" of version ${release.version} did not download.`, error);
         }
-        await checkFile(f, data);
         await store.putFile(f.sha256, data);
         done += f.size;
         set({ state: "downloading", version: release.version, done, total });
@@ -707,8 +711,11 @@ function randomId(): string {
   return out;
 }
 
-/** Reads a URL's bytes: `fetch`, or `XMLHttpRequest` for `file:` URLs (packaged apps), which `fetch` does not read. */
-export function readUrl(url: string): Promise<Uint8Array> {
+/**
+ * Reads a URL's bytes: `fetch`, or `XMLHttpRequest` for `file:` URLs (packaged apps), which `fetch` does not read.
+ * `fresh` adds a query to the URL, so that no cache answers.
+ */
+export function readUrl(url: string, fresh?: boolean): Promise<Uint8Array> {
   if (url.indexOf("file:") === 0 || typeof fetch !== "function") {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
@@ -722,7 +729,7 @@ export function readUrl(url: string): Promise<Uint8Array> {
       xhr.send();
     });
   }
-  return fetch(url, { cache: "no-store" }).then((r) => {
+  return fetch(fresh ? freshUrl(url) : url, { cache: "no-store" }).then((r) => {
     if (!r.ok) throw new Error(`HTTP ${r.status} for ${url}`);
     return r.arrayBuffer().then((b) => new Uint8Array(b));
   });
