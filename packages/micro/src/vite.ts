@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { federation, type ModuleFederationOptions } from "@module-federation/vite";
 import { transformWithOxc } from "vite";
-import { writeClassic } from "./node/classic";
+import { settleClassic, writeClassic } from "./node/classic";
 import { librariesGroup, type SplitOptions } from "./node/split";
 
 /** The JavaScript target of the TV preset: Chromium 68, the engine of older webOS and Tizen TVs. */
@@ -199,6 +199,7 @@ export function microFederation(options: MicroFederationOptions): any[] {
     },
   });
   let resolved: { build: { target: never; minify: never; write: boolean } } | undefined;
+  let written: { dir: string; files: Record<string, string>; entry: string } | undefined;
   // After every other plugin has written its files: it bundles what is in the output folder.
   const scripts = {
     name: "js-stack-micro:classic",
@@ -222,8 +223,15 @@ export function microFederation(options: MicroFederationOptions): any[] {
         },
       };
     },
-    configResolved(config: typeof resolved) {
+    configResolved(config: NonNullable<typeof resolved> & { build: { rolldownOptions?: { output?: unknown } } }) {
       resolved = config;
+      const { output } = config.build.rolldownOptions || {};
+      for (const o of (Array.isArray(output) ? output : [output]) as ({ format?: string } | undefined)[])
+        if (o && (o.format === "iife" || o.format === "umd"))
+          throw new Error(
+            `output.format is "${o.format}", set by the Vite config or by a plugin that builds for old browsers. Turn ` +
+              `that off there (in a plugin, its option for one classic script): plain scripts are made of the ES modules.`,
+          );
     },
     buildEnd(this: Parameters<NonNullable<typeof libraries>["read"]>[0], error?: Error) {
       if (libraries && !error) libraries.read(this);
@@ -234,7 +242,7 @@ export function microFederation(options: MicroFederationOptions): any[] {
       async handler(output: { dir?: string }, bundle: Record<string, { type: string }>) {
         const names = Object.keys(bundle);
         const file = mf.filename || "remoteEntry.js";
-        await writeClassic({
+        const files = await writeClassic({
           dir: output.dir!,
           target: resolved!.build.target,
           minify: resolved!.build.minify,
@@ -244,6 +252,15 @@ export function microFederation(options: MicroFederationOptions): any[] {
           split: !!split,
           ...(exposes ? { remote: { file, global: mf.name } } : {}),
         });
+        written = exposes ? { dir: output.dir!, files, entry: file } : undefined;
+      },
+    },
+    closeBundle: {
+      order: "post" as const,
+      sequential: true,
+      handler() {
+        if (written) settleClassic(written.dir, written.files, written.entry);
+        written = undefined;
       },
     },
   };

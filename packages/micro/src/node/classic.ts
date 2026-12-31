@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, posix, relative, resolve, sep } from "node:path";
 import { build, parseAst } from "vite";
-import { splitRemote } from "./split";
+import { hashed, splitRemote } from "./split";
 
 /**
  * What stands for `import.meta` in a classic script: a parameter of the function around it. Its `url` is the
@@ -203,8 +203,8 @@ export function scriptTail(): string {
   return `})((function(s){return{url:s&&s.src||location.href,file:s&&s.__jsStackFile}})(document.currentScript));\n`;
 }
 
-/** Bundles the written build into classic scripts (see the top of this file). */
-export async function writeClassic(options: ClassicOptions): Promise<void> {
+/** Bundles the written build into classic scripts (see the top of this file). Gives the files it wrote. */
+export async function writeClassic(options: ClassicOptions): Promise<Record<string, string>> {
   const { dir, remote } = options;
   const out: Record<string, string> = {};
   if (remote && options.split) Object.assign(out, await splitRemote({ ...options, remote }));
@@ -241,7 +241,7 @@ export async function writeClassic(options: ClassicOptions): Promise<void> {
     rmSync(join(dir, file + ".map"), { force: true });
   }
   for (const file of Object.keys(out)) writeFileSync(join(dir, file), out[file]);
-  if (!remote) return;
+  if (!remote) return out;
   for (const name of options.manifests) {
     const file = join(dir, name);
     if (!existsSync(file)) continue;
@@ -253,6 +253,52 @@ export async function writeClassic(options: ClassicOptions): Promise<void> {
       if (part.assets && part.assets.js) part.assets.js = { async: [], sync: [] };
     writeFileSync(file, JSON.stringify(json));
   }
+  return out;
+}
+
+/**
+ * Puts what stands around the one statement of a script the build wrote inside of it: a plugin that lowers the
+ * written files (Babel, for the syntax an old engine is slow with) adds its helpers there. They would be globals,
+ * and run before the loader gives a chunk its place. The script's own function stays a function in the new one,
+ * so that a helper's short name does not meet one of its own.
+ */
+export function enclose(code: string): string {
+  const { body } = parseAst(code, { sourceType: "script" }) as unknown as { body: Node[] };
+  if (body.length < 2) return code;
+  for (const n of body) {
+    const e = n.type === "ExpressionStatement" && (n.expression as Node);
+    if (!e) continue;
+    const around = `${code.slice(0, n.start)}\n${code.slice(n.end)}`.trim();
+    const part = (p: unknown) => code.slice((p as Node).start, (p as Node).end);
+    if (e.type === "CallExpression" && part(e.callee) === "document.currentScript.__jsStackChunk")
+      return `${part(e.callee)}(function(){${around}\nreturn(${part((e.arguments as Node[])[0])}).apply(this,arguments)});\n`;
+    if (e.type === "AssignmentExpression" && /^self[.[]/.test(part(e.left)))
+      return `${part(e.left)}=(function(){${around}\nreturn ${part(e.right)}})();\n`;
+  }
+  return code;
+}
+
+/**
+ * Looks at the scripts `writeClassic` wrote (`written`) once every plugin is done: one that another plugin
+ * changed is enclosed again, and a chunk's file is named by the hash of what is in it now.
+ */
+export function settleClassic(dir: string, written: Record<string, string>, entry: string): void {
+  const read = (file: string) => (existsSync(join(dir, file)) ? readFileSync(join(dir, file), "utf8") : undefined);
+  const renamed: [string, string][] = [];
+  for (const file of Object.keys(written)) {
+    const code = file.endsWith(".js") && file !== entry ? read(file) : undefined;
+    if (code === undefined || code === written[file]) continue;
+    const own = enclose(code);
+    const name = hashed(file.slice(0, -"-12345678.js".length), own);
+    rmSync(join(dir, file));
+    writeFileSync(join(dir, name), own);
+    renamed.push([file, name]);
+  }
+  const before = read(entry);
+  if (before === undefined || !written[entry]) return;
+  let code = before === written[entry] ? before : enclose(before);
+  for (const [from, to] of renamed) code = code.split(from).join(to);
+  if (code !== before) writeFileSync(join(dir, entry), code);
 }
 
 /** The scripts the federation plugin writes as plain assets (the host's bootstrap). */

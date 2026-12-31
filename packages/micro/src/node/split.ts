@@ -106,6 +106,10 @@ export interface SplitRemoteOptions {
   remote: { file: string; global: string };
 }
 
+/** The file `path` with the hash of what is in it. */
+export const hashed = (path: string, code: string) =>
+  `${path}-${createHash("sha256").update(code).digest("base64url").slice(0, 8)}.js`;
+
 /** A chunk's name. Of a module of the federation plugin, without what the folder and the build give it. */
 const nameOf = (file: string) =>
   posix
@@ -257,8 +261,7 @@ export async function splitRemote(options: SplitRemoteOptions): Promise<Record<s
       continue;
     }
     const code = `document.currentScript.__jsStackChunk(${body});\n`;
-    const hash = createHash("sha256").update(code).digest("base64url").slice(0, 8);
-    const target = posix.join(posix.dirname(file), `${name(file)}-${hash}.js`);
+    const target = hashed(posix.join(posix.dirname(file), name(file)), code);
     out[target] = code;
     list[name(file)] = [target, ...imports];
   }

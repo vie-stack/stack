@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createModules, loadOrder, rewrite, SCRIPT_MANIFEST_FORMAT, type Release } from "@js-stack/hot-update";
 import { buildRelease, findLinks, main } from "@js-stack/hot-update/node";
 import { fakeDist, fakeModules, fakeScriptDist, fakeSplitDists, tempDir, testKey, writeTree } from "./fixtures";
+import { enclose } from "../../micro/src/node/classic";
 
 const ctx = (paths: string[], publicPath?: string) => ({ paths: new Set(paths), publicPath });
 
@@ -236,6 +237,13 @@ describe("buildRelease", () => {
         expect.arrayContaining(["assets/entry", "assets/lazy", "assets/libs", "remoteEntry.js"]),
       );
       for (const f of scripts) expect(f).toMatchObject({ sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    });
+
+    it("takes a chunk that another plugin lowered, its helpers put inside by the build", () => {
+      const helper = "function _spread(a) { return Array.from(a); }\n";
+      expect(release("libs", (t) => helper + t)).toThrow(/libs-.*: it is not a chunk/);
+      expect(release("libs", (t) => enclose(helper + t))().remoteType).toBe("script");
+      expect(release("remoteEntry", (t) => enclose(helper + t))().globalName).toBe("hello");
     });
 
     it("refuses a script that is not in its list, one that is missing, and links to what it does not have", () => {

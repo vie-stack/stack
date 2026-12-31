@@ -84,6 +84,8 @@ Rules when changing it:
   keep it so, and keep build paths out of the text, or an update downloads the libraries again. The loader is ES5
   text in that file, so a change to it needs no new host. hot-update's CLI reads these names (`chunkErrors` in its
   `src/node/links.ts`): change both. Tests: `test/split.test.ts` (a page where eval is off).
+- Other plugins may change the written scripts after `writeClassic` (a lowering plugin puts its helpers first in a file):
+  `settleClassic`, in `closeBundle`, puts what is around a script inside its call (`enclose`) and names the file again.
 - The federation plugin sets `build.modulePreload` before ours: `microFederation` always replaces it with `classic`,
   or a build adds preload links to chunks that are gone.
 - `generateBundle` lowers the plain `.js` assets the federation plugin emits (the host's

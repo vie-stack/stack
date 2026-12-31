@@ -512,6 +512,10 @@ plugins: [
 - **Choose other files** with Vite's `build.rolldownOptions.output.codeSplitting.groups`, which go before the
   libraries'. Aim for 20 files or fewer; the build warns above that. A few of them are the federation plugin's, and
   the copies of shared packages (Solid) that run only when the host has none.
+- **A plugin that lowers the output** (Babel, for syntax an old engine runs slowly) works with it and needs no code of
+  yours. It may change the chunks or the written scripts, up to `writeBundle`: helpers it adds around a script are moved
+  into the script's own call, and the file is named by what is in it then. A plugin that asks for one classic script
+  (`output.format: "iife"`) fails the build: turn that part of it off, the scripts are made here.
 - **A lazy part that does not load, or throws, rejects its `import()`** with an error that names the file. Show it;
   the next `import()` asks again.
 - No `eval`, and no global but `name`: a page needs no `'unsafe-eval'`, and two versions do not mix.

@@ -1,9 +1,10 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { createContext, runInContext } from "node:vm";
 import { fileURLToPath } from "node:url";
 import { parse } from "acorn";
-import { build, type UserConfig } from "vite";
+import { build, type Plugin, type UserConfig } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { microFederation, type SplitOptions } from "@js-stack/micro/vite";
 
@@ -73,6 +74,7 @@ async function app(
         exposes: { "./entry": "./entry.js" },
         split,
       }),
+      ...((config.plugins as Plugin[]) || []),
     ],
   });
   delete process.env.MFE_VITE_NO_TEST_ENV_CHECK;
@@ -281,6 +283,68 @@ describe("split", () => {
     const { page } = fakePage("grouped");
     await page.news.init({});
     expect((await page.news.get("./entry"))().default.meta.label).toBe("alib bA+kit 1");
+  }, 30_000);
+
+  // As Babel does for an old engine: helpers at the top of the file, and calls of them. `e` is a name a minifier gives.
+  const lowered = (code: string, e = "e") =>
+    `function _spread(a){return Array.from(a).concat(${e})}var ${e}="helper";` +
+    code.replace(/self\.ran\s*=\s*/, () => `self.helped=_spread([1]),self.ran=`);
+  const inFiles = (dir: string) => {
+    for (const f of ["remoteEntry.js", ...readdirSync(join(dir, "assets")).map((n) => "assets/" + n)])
+      if (f.endsWith(".js")) writeFileSync(join(dir, f), lowered(readFileSync(join(dir, f), "utf8")));
+  };
+  const LOWERING: Record<string, Plugin> = {
+    "the chunks": {
+      name: "lower",
+      enforce: "post",
+      generateBundle(_, bundle) {
+        for (const chunk of Object.values(bundle))
+          if (chunk.type === "chunk") chunk.code = lowered(chunk.code, "_short");
+      },
+    },
+    "the written scripts": {
+      name: "lower",
+      enforce: "post",
+      writeBundle: { order: "post", sequential: true, handler: (output) => inFiles(output.dir!) },
+    },
+  };
+  for (const [what, plugin] of Object.entries(LOWERING))
+    it(`a plugin that lowers ${what} may add helpers: they are in the script's own call`, async () => {
+      const dir = what.replace(/ /g, "-");
+      await app(dir, {}, true, { plugins: [plugin] });
+      const files = scripts(dir);
+      for (const file of Object.values(files)) {
+        const code = read(`${dir}/dist/${file}`);
+        const { body } = parse(code, { ecmaVersion: 2016, sourceType: "script" });
+        expect(body).toHaveLength(1);
+        expect(code).toMatch(/^document\.currentScript\.__jsStackChunk\(function\(/);
+        // The name is that of the text as it is now.
+        expect(file).toContain(createHash("sha256").update(code).digest("base64url").slice(0, 8));
+      }
+      const { page } = fakePage(dir);
+      await page.news.init({});
+      const entry = (await page.news.get("./entry"))().default;
+      expect(entry.meta.label).toBe("alib bA+kit 1");
+      const target = { text: "" };
+      await entry.mount(target, {});
+      expect(target.text).toBe("lib bA 2 of 21");
+      expect(page.helped).toEqual([1, "helper"]);
+      for (const name of ["_spread", "e", "_short"]) expect(page[name]).toBeUndefined();
+    }, 30_000);
+
+  it("one script takes helpers in too, and a build that asks for an iife says what to do", async () => {
+    await app("one", {}, false, { plugins: [LOWERING["the written scripts"]] });
+    const code = read("one/dist/remoteEntry.js");
+    expect(parse(code, { ecmaVersion: 2016, sourceType: "script" }).body).toHaveLength(1);
+    const { page } = fakePage("one");
+    await page.news.init({});
+    expect((await page.news.get("./entry"))().default.meta.label).toBe("alib bA+kit 1");
+    expect(page._spread).toBeUndefined();
+    const iife: Plugin = {
+      name: "old",
+      config: () => ({ build: { rolldownOptions: { output: { format: "iife", codeSplitting: false } } } }),
+    };
+    await expect(app("iife", {}, true, { plugins: [iife] })).rejects.toThrow(/output\.format is "iife".*Turn that off/);
   }, 30_000);
 
   it("is only for a mini app of plain scripts", () => {
