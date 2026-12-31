@@ -91,6 +91,32 @@ describe("localStorageFallback", () => {
     await holds(next, "shop", "7", [a, b]);
   });
 
+  it("takes a version whose download was cut along, and keeps the record of one that starts there", async () => {
+    let room = Infinity;
+    const t = tv(limitedIdb((_key, size) => size <= room));
+    const [a, b, c] = [bytes(5000, 1), bytes(6000, 2), bytes(7000, 3)];
+    const before = t.launch();
+    await keep(before, "news", "1", [a]);
+    // Of version 2, `b` came and `c` did not.
+    await keep(before, "news", "2", [b, c]);
+    const record = { ...(await before.getRelease("news", "2"))!, partial: true as const };
+    await before.putRelease(record);
+    await before.deleteFile(sha(c));
+    await before.setState("news", state({ active: "1", partial: "2" }));
+
+    room = 1000;
+    const store = t.launch();
+    await store.putFile(sha(bytes(2000, 4)), bytes(2000, 4));
+    expect(await store.getRelease("news", "2")).toEqual(record);
+    expect(sha((await store.getFile(sha(b)))!)).toBe(sha(b));
+    await holds(store, "news", "1", [a]);
+    await store.putRelease({ ...record, version: "3" });
+    expect(await store.getRelease("news", "3")).toMatchObject({ partial: true });
+    // A whole version must have all its files.
+    const whole = { ...record, partial: undefined };
+    await expect(store.putRelease(whole)).rejects.toMatchObject({ code: "STORE_FAILED" });
+  });
+
   it("keeps the running version in IndexedDB when localStorage has no room for what is needed", async () => {
     let room = Infinity;
     const t = tv(

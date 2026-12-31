@@ -326,12 +326,14 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
     if (!record) throw err("LOAD_FAILED", `version ${version} is not stored.`);
     const release = await verify(record.manifest);
     const files: Record<string, Uint8Array> = {};
-    for (const f of release.files) {
-      const data = await store.getFile(f.sha256);
-      if (!data) throw err("LOAD_FAILED", `version ${version} misses "${f.path}" in the store.`);
-      if (verifyOnLaunch) await checkFile(f, data);
-      files[f.path] = data;
-    }
+    await Promise.all(
+      release.files.map(async (f) => {
+        const data = await store.getFile(f.sha256);
+        if (!data) throw err("LOAD_FAILED", `version ${version} misses "${f.path}" in the store.`);
+        if (verifyOnLaunch) await checkFile(f, data);
+        files[f.path] = data;
+      }),
+    );
     return { release, files, base: virtualBase(release.version), source: "stored" };
   }
 
@@ -521,6 +523,7 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
       throw err("STALE", `the ${channel} manifest (seq ${release.seq}) is older than one already seen (seq ${last}).`);
     }
     state.seq[channel] = release.seq;
+    if (release.killSwitch || state.partial !== release.version) state.partial = null;
     if (release.killSwitch) {
       state.killed = true;
       state.pending = null;
@@ -562,9 +565,20 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
       await save();
       return set({ state: "needs-store-update", version: target, reason });
     }
+    const record = { app, version: target, manifest: text };
+    // The record keeps the files that come from being cleaned up, by any mini app, when the download is cut.
+    const known = await store.getRelease(app, target).catch(() => undefined);
+    if (!known) await store.putRelease({ ...record, partial: true });
+    if (!state.partial) {
+      state.partial = target;
+      await save();
+      // What an earlier one left takes no room from this one.
+      await collect().catch(() => undefined);
+    }
     await download(release);
-    await store.putRelease({ app, version: target, manifest: text });
+    await store.putRelease(record);
     state.pending = target;
+    state.partial = null;
     await save();
     // What it could not clean up now goes another time: the version is stored.
     await collect().catch(() => undefined);
@@ -614,7 +628,7 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
   async function collect() {
     if (!state) return;
     const running = launched && launched.source === "stored" ? launched.version : null;
-    const keep = [state.active, state.pending, state.lastGood, running];
+    const keep = [state.active, state.pending, state.partial, state.lastGood, running];
     const used: Record<string, true> = {};
     for (const r of await store.releases()) {
       const record = await store.getRelease(r.app, r.version);

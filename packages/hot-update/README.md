@@ -816,6 +816,9 @@ versions share their common files). Not in Cache Storage or a service worker:
   stays.
 - Packaged Tizen apps run from `file:` URLs, where service workers cannot be registered.
 
+A download that is cut (no network, the app is closed) leaves the running version alone, and the next check fetches
+only the files that did not come. What came is kept until the channel names another version.
+
 After `markReady()` and after each download, versions that are not active, pending or last good
 are deleted, then files no stored version uses. A TV usually has some tens of MB for an app's
 storage; keep releases small (a mini app is often a few hundred KB).

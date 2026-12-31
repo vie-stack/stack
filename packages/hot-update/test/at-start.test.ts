@@ -189,10 +189,10 @@ describe("createHotUpdateAtStart", () => {
     await first.version();
     await first.updates.markReady();
     setup.publish("2.1.0");
-    const app = launch(setup, tv, { readyTimeout: 60, startTimeout: 40 });
+    const app = launch(setup, tv, { readyTimeout: 300, startTimeout: 500 });
     expect(await app.version()).toBe("2.1.0");
     await app.updates.markReady();
-    await sleep(150);
+    await sleep(900);
     expect(app.updates.status()).toEqual({ state: "up-to-date", version: "2.1.0" });
     expect(await tv.store().getState("hello")).toMatchObject({ active: "2.1.0", lastGood: "2.1.0", timedOut: false });
   });

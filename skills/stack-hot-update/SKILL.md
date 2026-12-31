@@ -62,6 +62,9 @@ Rules when changing it:
   built-in one behind the same container. Only a `BAD_*` error of `loadStored` or a script that throws marks a
   version bad: a store that does not answer counts in `failedReads` (3 in a row drop the version, to be downloaded
   again).
+- A download writes its record first (`partial: true`, and `state.partial`): it keeps the files that came from being
+  cleaned up, by any mini app of the page's store, until the channel names another version. Nothing runs a version
+  that is only `partial`: `pending` is set once every file is stored.
 - `HotUpdate.edit` is the one way for a subpath to change the state (`goBackToBuiltin` in `src/builtin.ts`): it runs
   after a running check, and gives the built-in version only while nothing was loaded.
 - Chromium before 64 ignores the `cache` option of `fetch`: nothing may rely on it alone. Files go through `readChecked`
