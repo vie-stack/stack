@@ -264,8 +264,9 @@ const updates = createHotUpdate({
 });
 ```
 
-In a desktop Chromium 53, with a remote entry of 1.27 MB, compiling it took 171 to 200 ms at each launch from
-`blob:`, and 17 to 25 ms from the third launch on with `cachedScripts()`. The rest of a launch does not change.
+In a desktop Chromium 53, with a remote entry of 1.27 MB, compiling it took 127 ms at each launch from `blob:`, and
+10 ms from the third launch on with `cachedScripts()` (medians of 9 launches). The first screen came after 1406 ms
+in place of 1456 ms: the rest of a launch does not change, so measure yours.
 
 - **The checks stay.** The signature, and the stored copy of every file, are checked as before. The script tag has
   the signed SHA-256 as its `integrity`: the engine runs those bytes or none.
