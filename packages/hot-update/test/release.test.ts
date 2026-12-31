@@ -253,6 +253,24 @@ describe("the hot-update CLI", () => {
     expect(logs.join("\n")).toContain(`(assets/style.css) does not match the manifest`);
   });
 
+  it("verifies a plain script release too, and notices a changed one", async () => {
+    const dir = tempDir();
+    const logs: string[] = [];
+    const log = (s: string) => logs.push(s);
+    const key = testKey("k1");
+    const out = join(dir, "rel");
+    fakeScriptDist(join(dir, "dist"), "2.0.0");
+    const sign = { channel: "production", privateKey: key.privateKey, keyId: "k1" };
+    buildRelease({ dir: join(dir, "dist"), out, version: "2.0.0", ...sign });
+    writeTree(dir, { "k1.json": JSON.stringify({ keyId: "k1", jwk: key.publicKey }) });
+    const verify = ["verify", "--out", out, "--channel", "production", "--public-key", join(dir, "k1.json")];
+    expect(await main(verify, log, log)).toBe(0);
+    expect(logs.join("\n")).toMatch(/production\.json OK: hello 2\.0\.0, .*files verified/);
+    const text = readFileSync(join(out, "production.json"), "utf8");
+    writeTree(out, { "production.json": text.replace("2.0.0", "2.0.1") });
+    await expect(main(verify, log, log)).rejects.toThrow(/signature .* does not match/);
+  });
+
   it("refuses to sign without a private key", async () => {
     const dir = tempDir();
     fakeDist(join(dir, "dist"), "2.0.0");

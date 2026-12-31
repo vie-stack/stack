@@ -1,5 +1,5 @@
 import { createInstance } from "@module-federation/runtime";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createMicroHost } from "@js-stack/micro";
 import { createHotUpdate, type HotUpdateOptions, type HotUpdateStatus } from "@js-stack/hot-update";
 import { jsCrypto } from "@js-stack/hot-update/js-crypto";
@@ -252,6 +252,94 @@ describe("createHotUpdate", () => {
       rolledBack: { from: "2.0.0", reason: "load-failed" },
     });
     expect((await tv.store().getState("hello"))!.bad).toEqual(["2.0.0"]);
+  });
+
+  it("a store that does not give the version runs the built-in one in that launch only: it is not a bad one", async () => {
+    for (const read of ["getRelease", "getFile"] as const) {
+      const setup = releaseSetup();
+      const tv = fakeTv();
+      setup.publish("2.0.0");
+      await launch(setup, tv).updates.check();
+      const good = launch(setup, tv);
+      expect(await good.version()).toBe("2.0.0");
+      await good.updates.markReady();
+      const broken = () => ({
+        ...tv.store(),
+        [read]: () => Promise.reject(new Error("IndexedDB does not answer")),
+      });
+      for (let i = 0; i < 2; i++) {
+        const l = launch(setup, tv, { store: broken() });
+        expect(await l.version()).toBe("1.0.0");
+        expect(l.updates.launch()).toEqual({
+          version: "1.0.0",
+          source: "builtin",
+          rolledBack: { from: "2.0.0", to: null, reason: "store-failed" },
+        });
+        expect(l.updates.status()).toMatchObject({ state: "error", error: { code: "STORE_FAILED" } });
+        await l.updates.markReady();
+        expect(await tv.store().getState("hello")).toMatchObject({ active: "2.0.0", bad: [], failedStarts: 0 });
+      }
+      // The store works again: the kept version runs, and what failed before does not count any more.
+      const again = launch(setup, tv);
+      expect(await again.version()).toBe("2.0.0");
+      expect(again.updates.launch()).toEqual({ version: "2.0.0", source: "stored" });
+      expect(await again.updates.check()).toEqual({ state: "up-to-date", version: "2.0.0" });
+      expect(await tv.store().getState("hello")).toMatchObject({ failedReads: 0 });
+    }
+  });
+
+  it("a check in a launch whose store did not give the version keeps that version for the next one", async () => {
+    const setup = releaseSetup();
+    const tv = fakeTv();
+    setup.publish("2.0.0");
+    await launch(setup, tv).updates.check();
+    // Once at the launch, and once more when the check cleans up.
+    let fails = 2;
+    const once = tv.store();
+    const { getRelease } = once;
+    once.getRelease = (...args) => (fails-- > 0 ? Promise.reject(new Error("no answer")) : getRelease(...args));
+    const l = launch(setup, tv, { store: once });
+    expect(await l.version()).toBe("1.0.0");
+    // The built-in copy is ready: that says nothing about 2.0.0.
+    await l.updates.markReady();
+    expect(await tv.store().getState("hello")).toMatchObject({ active: "2.0.0", lastGood: null });
+    expect(await l.updates.check()).toEqual({ state: "ready", version: "2.0.0" });
+    expect(await launch(setup, tv).version()).toBe("2.0.0");
+  });
+
+  it("a version the store does not give in 3 launches in a row is dropped, and downloaded again", async () => {
+    const setup = releaseSetup();
+    const tv = fakeTv();
+    setup.publish("2.0.0");
+    await launch(setup, tv).updates.check();
+    const release = JSON.parse(JSON.parse((await tv.store().getRelease("hello", "2.0.0"))!.manifest).payload);
+    const { sha256 } = release.files[0];
+    const broken = () => {
+      const store = tv.store();
+      const { getFile } = store;
+      return { ...store, getFile: (sha: string) => (sha === sha256 ? Promise.reject(new Error("I/O")) : getFile(sha)) };
+    };
+    for (let i = 0; i < 3; i++) expect(await launch(setup, tv, { store: broken() }).version()).toBe("1.0.0");
+    await until(async () => !(await tv.store().files()).length);
+    expect(await tv.store().getState("hello")).toMatchObject({ active: null, bad: [], failedReads: 0 });
+    const next = launch(setup, tv);
+    expect(await next.version()).toBe("1.0.0");
+    expect(await next.updates.check()).toEqual({ state: "ready", version: "2.0.0" });
+    expect(await launch(setup, tv).version()).toBe("2.0.0");
+  });
+
+  it("a launch without crypto does not mark the kept version bad", async () => {
+    const setup = releaseSetup();
+    const tv = fakeTv();
+    setup.publish("2.0.0");
+    await launch(setup, tv).updates.check();
+    vi.stubGlobal("crypto", {});
+    try {
+      expect(await launch(setup, tv).version()).toBe("1.0.0");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(await launch(setup, tv).version()).toBe("2.0.0");
   });
 
   it("keeps the current version and reports a store update when the shell is too old", async () => {

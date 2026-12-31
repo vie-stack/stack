@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { webCrypto } from "../crypto";
 import { storedName, verifyAppManifest, verifyManifest } from "../manifest";
-import { APP_MANIFEST_FORMAT, type PublicKeyJwk } from "../types";
+import { APP_MANIFEST_FORMAT, SCRIPT_MANIFEST_FORMAT, type PublicKeyJwk } from "../types";
 import {
   buildAppRelease,
   buildRelease,
@@ -185,7 +185,9 @@ export async function main(argv: string[], log = console.log, error = console.er
     const crypto = webCrypto();
     if (!crypto) throw new Error("This Node has no crypto.subtle.");
     const verify = envelope.format === APP_MANIFEST_FORMAT ? verifyAppManifest : verifyManifest;
-    const release = await verify(text, { publicKeys: { [keyFile.keyId]: keyFile.jwk }, crypto, app, channel });
+    // A mini app's release is of ES modules or a plain script.
+    const format = envelope.format === SCRIPT_MANIFEST_FORMAT ? SCRIPT_MANIFEST_FORMAT : undefined;
+    const release = await verify(text, { publicKeys: { [keyFile.keyId]: keyFile.jwk }, crypto, app, channel, format });
     const problems: string[] = [];
     for (const f of release.files) {
       const path = join(out, "files", storedName(f));

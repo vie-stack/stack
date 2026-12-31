@@ -12,8 +12,8 @@
     "gzip": 1953
   },
   "plain-hot-update": {
-    "min": 23764,
-    "gzip": 8936
+    "min": 24065,
+    "gzip": 9054
   },
   "plain-hot-update-tauri": {
     "min": 10326,
@@ -100,8 +100,8 @@
     "gzip": 21323
   },
   "js-crypto": {
-    "min": 27615,
-    "gzip": 11000
+    "min": 27916,
+    "gzip": 11114
   },
   "player-ima": {
     "min": 10121,
@@ -164,19 +164,19 @@
     "gzip": 801
   },
   "hot-update-local-storage": {
-    "min": 29526,
-    "gzip": 10875
+    "min": 29826,
+    "gzip": 10987
   },
   "hot-update-script": {
-    "min": 24683,
-    "gzip": 9286
+    "min": 24984,
+    "gzip": 9398
   },
   "hot-update-builtin": {
-    "min": 23965,
-    "gzip": 9004
+    "min": 24266,
+    "gzip": 9118
   },
   "hot-update-cached-script": {
-    "min": 26255,
-    "gzip": 9863
+    "min": 26556,
+    "gzip": 9979
   }
 }
