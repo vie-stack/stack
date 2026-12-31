@@ -403,11 +403,13 @@ async function repaired() {
       const before = { ...asked };
       await page.go();
       await page.until(has("#update", "2.0.0 is ready"), `${name}: the start after the repair`);
-      const more = Object.keys(asked).filter((path) => asked[path] !== before[path]);
+      // Another page asks for /cached/ meanwhile.
+      const more = Object.keys(asked).filter((p) => p.startsWith("/damaged/") && asked[p] !== before[p]);
+      const times = more.map((p) => `${p.split("/").pop()} ${asked[p] - (before[p] || 0)}`).join(", ");
       const once = more.every((path) => asked[path] === (before[path] || 0) + 1);
       check(
         once && more.some((p) => p.endsWith(".js")) && more.some((p) => p.endsWith("production.json")),
-        `${name}: the next start asks once for the script and the channel (${more.length} requests)`,
+        `${name}: the next start asks once for the script and the channel (${times})`,
       );
       await page.go();
       await page.until(shows(".hello .version", "v2.0.0"), `${name}: the repaired version`);
