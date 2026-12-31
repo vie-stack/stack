@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createModules, loadOrder, rewrite, SCRIPT_MANIFEST_FORMAT, type Release } from "@js-stack/hot-update";
@@ -120,6 +120,21 @@ describe("buildRelease", () => {
     expect(JSON.parse(readFileSync(join(out, "versions/2.0.0.json"), "utf8")).version).toBe("2.0.0");
     // Building again writes nothing new to files/.
     expect(buildRelease({ dir: join(dir, "dist"), out, version: "2.0.0" }).written).toEqual([]);
+  });
+
+  it("writes the files of either kind into the folder named by filesDir, a plain name only", () => {
+    for (const dist of [fakeDist, fakeScriptDist]) {
+      const dir = tempDir();
+      dist(join(dir, "dist"), "2.0.0");
+      const build = (filesDir?: string) =>
+        buildRelease({ dir: join(dir, "dist"), out: join(dir, "out"), version: "2.0.0", filesDir });
+      for (const bad of ["", ".", "..", "a/b", "../a", "a\\b"])
+        expect(() => build(bad)).toThrow(/is not a plain folder name/);
+      expect(existsSync(join(dir, "out"))).toBe(false);
+      const { written } = build("bundle");
+      expect(readdirSync(join(dir, "out/bundle")).sort()).toEqual(written.sort());
+      expect(readdirSync(join(dir, "out")).sort()).toEqual(["bundle", "versions"]);
+    }
   });
 
   it("refuses a static import cycle", () => {
@@ -269,6 +284,36 @@ describe("the hot-update CLI", () => {
     const text = readFileSync(join(out, "production.json"), "utf8");
     writeTree(out, { "production.json": text.replace("2.0.0", "2.0.1") });
     await expect(main(verify, log, log)).rejects.toThrow(/signature .* does not match/);
+  });
+
+  it("builds and verifies with --files-dir; without it, or with another, the files are missing", async () => {
+    const dir = tempDir();
+    const logs: string[] = [];
+    const log = (s: string) => logs.push(s);
+    const key = testKey("k1");
+    const out = join(dir, "rel");
+    fakeDist(join(dir, "dist"), "2.0.0");
+    writeTree(dir, { "k1.json": JSON.stringify({ keyId: "k1", jwk: key.publicKey }), "k1.pem": key.privateKey });
+    const sign = ["--channel", "beta", "--key-id", "k1", "--key-file", join(dir, "k1.pem")];
+    const build = ["build", "--dir", join(dir, "dist"), "--out", out, "--version", "2.0.0", ...sign];
+    const env = { ...process.env };
+    delete process.env.HOT_UPDATE_PRIVATE_KEY;
+    try {
+      expect(await main([...build, "--files-dir", "bundle"], log, log)).toBe(0);
+      expect(logs.join("\n")).toContain("(6 new in bundle/)");
+      expect(existsSync(join(out, "files"))).toBe(false);
+      await expect(main([...build, "--files-dir", "../bundle"], log, log)).rejects.toThrow(
+        /is not a plain folder name/,
+      );
+    } finally {
+      process.env = env;
+    }
+    const verify = ["verify", "--out", out, "--channel", "beta", "--public-key", join(dir, "k1.json")];
+    expect(await main([...verify, "--files-dir", "bundle"], log, log)).toBe(0);
+    expect(await main(verify, log, log)).toBe(1);
+    expect(logs.join("\n")).toMatch(/missing files\/[0-9a-f]{64}\.js \(remoteEntry\.js\)/);
+    await expect(main([...verify, "--files-dir", ".."], log, log)).rejects.toThrow(/is not a plain folder name/);
+    await expect(main(["build-app", "--files-dir", "bundle"], log, log)).rejects.toThrow(/is for build and verify/);
   });
 
   it("refuses to sign without a private key", async () => {
