@@ -120,6 +120,51 @@ describe("createHotUpdate", () => {
     }
   });
 
+  it("reads the files of both folders from the folder named by filesDir", async () => {
+    const setup = releaseSetup(undefined, undefined, undefined, "bundle-1.x");
+    const tv = fakeTv();
+    setup.publish("2.0.0");
+    const first = launch(setup, tv, { filesDir: "bundle-1.x" });
+    expect(await first.version()).toBe("1.0.0");
+    expect(await first.updates.check()).toEqual({ state: "ready", version: "2.0.0" });
+    expect(await launch(setup, tv, { filesDir: "bundle-1.x" }).version()).toBe("2.0.0");
+    const files = setup.reads.filter((u) => !u.endsWith("/builtin.json") && !u.endsWith("/production.json"));
+    for (const from of [setup.builtinUrl, setup.cdnUrl])
+      expect(files.filter((u) => u.startsWith(from + "bundle-1.x/"))).toHaveLength(6);
+    expect(files).toHaveLength(12);
+  });
+
+  it("a release with another folder name is one whose files are missing: what the device has runs on, nothing is bad", async () => {
+    const setup = releaseSetup();
+    const tv = fakeTv();
+    setup.publish("2.0.0");
+    const name = { filesDir: "bundle" };
+    // The built-in version runs, and the CDN's folder has another name.
+    const read = (url: string) => setup.read(url.replace(setup.builtinUrl + "bundle/", setup.builtinUrl + "files/"));
+    const first = launch(setup, tv, { ...name, read });
+    expect(await first.version()).toBe("1.0.0");
+    const missing = { state: "error", error: { code: "DOWNLOAD_FAILED" } };
+    expect(await first.updates.check()).toMatchObject(missing);
+    expect(await tv.store().getState("hello")).toMatchObject({ bad: [], pending: null });
+    expect(await tv.store().releases()).toEqual([]);
+
+    // With the right name it is taken; a kept version then runs also when neither folder has the name.
+    expect(await launch(setup, tv).updates.check()).toEqual({ state: "ready", version: "2.0.0" });
+    setup.publish("3.0.0");
+    const kept = launch(setup, tv, name);
+    expect(await kept.version()).toBe("2.0.0");
+    expect(await kept.updates.check()).toMatchObject(missing);
+    await kept.updates.markReady();
+    expect(await tv.store().getState("hello")).toMatchObject({ bad: [], active: "2.0.0", pending: null });
+    expect(await launch(setup, tv).updates.check()).toEqual({ state: "ready", version: "3.0.0" });
+  });
+
+  it("refuses a filesDir that is not one plain folder name", () => {
+    const setup = releaseSetup();
+    for (const filesDir of ["", ".", "..", "a/b", "/a", "a/", "a\\b", "%2e%2e", "a?b", "a#b", "a b"])
+      expect(() => launch(setup, fakeTv(), { filesDir })).toThrow(/is not a plain folder name/);
+  });
+
   it("a store update with an older built-in version leaves the kept one", async () => {
     const setup = releaseSetup();
     const tv = fakeTv();

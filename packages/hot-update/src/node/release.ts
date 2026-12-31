@@ -4,6 +4,7 @@ import { join, relative, sep } from "node:path";
 import type { RemoteShared } from "@js-stack/micro";
 import { loadOrder } from "../loader";
 import { storedName } from "../manifest";
+import { filesFolder } from "../signed";
 import {
   APP_MANIFEST_FORMAT,
   MANIFEST_FORMAT,
@@ -61,6 +62,8 @@ export interface BuildReleaseOptions {
   dir: string;
   /** The release folder to write into (kept between builds: files already there are not written again). */
   out: string;
+  /** The name of the folder in `out` the files go to: the `filesDir` of `createHotUpdate`. Default `"files"`. */
+  filesDir?: string;
   /** The release's version. */
   version: string;
   /** The mini app's name. Default: `name` of its `mf-manifest.json` (they must match when both are given). */
@@ -82,7 +85,7 @@ export interface BuildReleaseOptions {
 /** What {@link buildRelease} made. */
 export interface BuiltRelease {
   release: Release;
-  /** Files written to `files/` (the others were there already). */
+  /** Files written to `files/` (or `filesDir`; the others were there already). */
   written: string[];
   /** Notes that did not stop the build. */
   warnings: string[];
@@ -97,7 +100,7 @@ export interface BuiltRelease {
  * release folder:
  *
  * ```text
- * <out>/files/<sha256>.<ext>     every file, by content (upload once, cache forever)
+ * <out>/files/<sha256>.<ext>     every file, by content (upload once, cache forever; `filesDir` names the folder)
  * <out>/versions/<version>.json  the release (unsigned; `publishChannel` signs it for a channel)
  * <out>/<channel>.json           the signed channel manifest, when `channel` is given
  * ```
@@ -105,6 +108,7 @@ export interface BuiltRelease {
  * Throws with every problem found when the release is not safe to load.
  */
 export function buildRelease(options: BuildReleaseOptions): BuiltRelease {
+  const folder = join(options.out, filesFolder(options.filesDir));
   const dir = options.dir;
   const manifestPath = join(dir, "mf-manifest.json");
   if (!existsSync(manifestPath)) {
@@ -202,11 +206,11 @@ export function buildRelease(options: BuildReleaseOptions): BuiltRelease {
     shared,
     files,
   };
-  mkdirSync(join(options.out, "files"), { recursive: true });
+  mkdirSync(folder, { recursive: true });
   mkdirSync(join(options.out, "versions"), { recursive: true });
   const written: string[] = [];
   for (const f of files) {
-    const target = join(options.out, "files", storedName(f));
+    const target = join(folder, storedName(f));
     if (existsSync(target)) continue;
     writeFileSync(target, data[f.path]);
     written.push(storedName(f));

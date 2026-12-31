@@ -109,12 +109,13 @@ export function testKey(keyId = "test") {
 
 /**
  * An app's release folders: `builtin` (1.0.0, in the "store package") and `cdn` with versions
- * built on demand. `read` serves both as the client would see them.
+ * built on demand, their files in `filesDir`. `read` serves both as the client would see them.
  */
 export function releaseSetup(
   key = testKey(),
   dist: (dir: string, version: string, o?: { solid?: string }) => void = fakeDist,
   builtin = "1.0.0",
+  filesDir?: string,
 ) {
   const root = tempDir();
   const builtinDir = join(root, "app/builtin/hello");
@@ -129,7 +130,8 @@ export function releaseSetup(
   function pack(version: string) {
     rmSync(builtinDir, { recursive: true, force: true });
     dist(join(src, "builtin-" + version), version);
-    buildRelease({ dir: join(src, "builtin-" + version), out: builtinDir, version, channel: "builtin", ...sign });
+    const dir = join(src, "builtin-" + version);
+    buildRelease({ dir, out: builtinDir, version, channel: "builtin", filesDir, ...sign });
   }
   pack(builtin);
 
@@ -148,7 +150,7 @@ export function releaseSetup(
     ) {
       if (!built[version]) {
         dist(join(src, version), version, { solid: opts.solid });
-        buildRelease({ dir: join(src, version), out: cdnDir, version, minShell: opts.minShell });
+        buildRelease({ dir: join(src, version), out: cdnDir, version, minShell: opts.minShell, filesDir });
         built[version] = true;
       }
       return publishChannel({

@@ -113,7 +113,7 @@ and `pnpm webos4:check` (from `file:`; also with a Chromium 53 as `CHROME_PATH`)
 ## Release format
 
 ```text
-<out>/files/<sha256>.<ext>      content-addressed files
+<out>/files/<sha256>.<ext>      content-addressed files (`filesDir`, `--files-dir`: another folder name, mini apps only)
 <out>/versions/<version>.json   Release (unsigned)
 <out>/<channel>.json            SignedManifest { format, keyId, signature, payload: JSON of ChannelRelease }
 ```

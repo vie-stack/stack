@@ -9,7 +9,7 @@
 // those bytes or none. The stored copy, checked as ever, is what runs in every other case.
 import { readUrl, type HotUpdateOptions } from "./hot-update";
 import { runScript, scriptRemotes, type Container } from "./script";
-import { storedName } from "./signed";
+import { filesFolder, storedName } from "./signed";
 
 /** Options of {@link cachedScripts}. */
 export interface CachedScriptsOptions {
@@ -19,6 +19,8 @@ export interface CachedScriptsOptions {
    * `public, max-age=31536000, immutable`). With a shorter one the stored copy runs, as in `scriptRemotes()`.
    */
   url: string;
+  /** The name of its folder of files: the `filesDir` of `createHotUpdate`. Default `"files"`. */
+  filesDir?: string;
   /**
    * Milliseconds the script has to come from the HTTP cache at a launch. When it does not (the engine dropped
    * it, and the network is slow) the stored copy runs. Default `500`.
@@ -52,7 +54,7 @@ export function cachedScripts(options: CachedScriptsOptions): Required<Pick<HotU
   const env = scriptRemotes();
   const timeout = options.timeout === undefined ? 500 : options.timeout;
   const warmAfter = options.warmAfter === undefined ? 10000 : options.warmAfter;
-  const files = new URL(options.url.replace(/\/?$/, "/") + "files/", location.href).href;
+  const files = new URL(options.url.replace(/\/?$/, "/") + filesFolder(options.filesDir), location.href).href;
   const key = "js-stack-hot-update:scripts:" + files;
 
   // The files that are in the HTTP cache (1), or that the server does not let it keep (0), the newest last.

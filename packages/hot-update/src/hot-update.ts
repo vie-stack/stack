@@ -3,7 +3,7 @@ import { webCrypto, type HotCrypto } from "./crypto";
 import { HotUpdateError } from "./errors";
 import { browserEnv, createModules, type ModuleEnv, type ReleaseModules } from "./loader";
 import { storedName, verifyManifest } from "./manifest";
-import { freshUrl, ignoresCacheOption, readChecked, type ReadUrl } from "./signed";
+import { filesFolder, freshUrl, ignoresCacheOption, readChecked, type ReadUrl } from "./signed";
 import { inRollout } from "./rollout";
 import {
   decideLaunch,
@@ -30,6 +30,11 @@ export interface HotUpdateOptions {
    * `<builtin>builtin.json` and `<builtin>files/...`. It runs when no stored version can.
    */
   builtin: string;
+  /**
+   * The name of the folder the releases' files are in, on the CDN and in the built-in copy: the `--files-dir`
+   * they were built with. One plain folder name. Default `"files"`.
+   */
+  filesDir?: string;
   /** The public keys releases may be signed with, by key id (several during a key rotation). */
   publicKeys: Record<string, PublicKeyJwk>;
   /** The shell's (store package's) version, compared with a release's `minShell`. */
@@ -195,6 +200,7 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
   const channel = options.channel || "production";
   const url = absolute(slash(options.url));
   const builtin = absolute(slash(options.builtin));
+  const folder = filesFolder(options.filesDir);
   const maxFailedStarts = options.maxFailedStarts === undefined ? 2 : options.maxFailedStarts;
   const readyTimeout = options.readyTimeout === undefined ? 30000 : options.readyTimeout;
   const verifyOnLaunch = options.verifyOnLaunch !== false;
@@ -340,7 +346,7 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
     const files: Record<string, Uint8Array> = {};
     await Promise.all(
       release.files.map(async (f) => {
-        files[f.path] = await readChecked(read, builtin + "files/" + storedName(f), async (data) => {
+        files[f.path] = await readChecked(read, builtin + folder + storedName(f), async (data) => {
           if (crypto) await checkFile(f, data);
         });
       }),
@@ -582,7 +588,7 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
         const f = missing[next++];
         let data: Uint8Array;
         try {
-          data = await readChecked(read, url + "files/" + storedName(f), (data) => checkFile(f, data));
+          data = await readChecked(read, url + folder + storedName(f), (data) => checkFile(f, data));
         } catch (error) {
           if (error instanceof HotUpdateError) throw error;
           throw err("DOWNLOAD_FAILED", `"${f.path}" of version ${release.version} did not download.`, error);

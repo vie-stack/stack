@@ -147,6 +147,25 @@ describe("cachedScripts", () => {
     expect(setup.reads.filter((u) => u.startsWith(setup.cdnUrl))).toEqual([]);
   });
 
+  it("finds the script in the folder named by filesDir; with another name than createHotUpdate's the stored copy runs", async () => {
+    setup = releaseSetup(undefined, fakeScriptDist, undefined, "bundle");
+    setup.publish("2.0.0");
+    const { sha256 } = entry("2.0.0");
+    for (const [filesDir, ran] of [
+      ["bundle", "https"],
+      ["files", "blob"],
+    ]) {
+      const tv = fakeTv();
+      const over = { filesDir: "bundle", ...cachedScripts(options({ filesDir, warmAfter: 1e6 })) };
+      const first = await launch(tv, over);
+      expect(await first.updates.check()).toEqual({ state: "ready", version: "2.0.0" });
+      const second = await launch(tv, over);
+      expect([second.meta.version, second.ran]).toEqual(["2.0.0", [ran]]);
+      if (ran === "https") expect(tags[0].src).toBe(`${setup.cdnUrl}bundle/${sha256}.js`);
+    }
+    expect(() => cachedScripts(options({ filesDir: "../x" }))).toThrow(/is not a plain folder name/);
+  });
+
   it("runs the stored copy when the HTTP cache has other bytes, nothing, or is slow, and asks for it again", async () => {
     const tv = await downloaded();
     const { url } = entry("2.0.0");

@@ -284,6 +284,7 @@ in place of 1456 ms: the rest of a launch does not change, so measure yours.
 | Option      | Default    | What it does                                                                        |
 | ----------- | ---------- | ----------------------------------------------------------------------------------- |
 | `url`       | (required) | The release folder on the CDN: the `url` of `createHotUpdate`.                      |
+| `filesDir`  | `"files"`  | The name of its folder of files: the `filesDir` of `createHotUpdate`.               |
 | `timeout`   | `500`      | Milliseconds the script has to come from the HTTP cache; then the stored copy runs. |
 | `warmAfter` | `10000`    | Milliseconds after a stored copy ran at which its file is put in the HTTP cache.    |
 
@@ -321,6 +322,7 @@ pnpm exec hot-update build --dir dist --out public/builtin/news --version 1.4.0 
 | `app`             | `string`                               | The mini app's federation name, as registered in the host. Required.                                                                                                                                                      |
 | `url`             | `string`                               | Its release folder on the CDN: `<url><channel>.json` and `<url>files/…`. Required.                                                                                                                                        |
 | `builtin`         | `string`                               | Its built-in release folder in the store package (relative to the page or absolute): `<builtin>builtin.json` and `<builtin>files/…`. Required.                                                                            |
+| `filesDir`        | `string`                               | The name of the folder of files in both: the `--files-dir` of the CLI. One plain folder name. Default `"files"`.                                                                                                          |
 | `publicKeys`      | `Record<string, PublicKeyJwk>`         | The keys releases may be signed with, by key id. Two during a [key rotation](#keys). Required.                                                                                                                            |
 | `shellVersion`    | `string`                               | This store package's version, compared with a release's `minShell` (semver). Required.                                                                                                                                    |
 | `channel`         | `string`                               | The channel to follow. Default `"production"`.                                                                                                                                                                            |
@@ -593,7 +595,7 @@ On the docs site: https://vie-stack.github.io/hot-update/releases#the-cli
 hot-update keygen  --out <dir> [--key-id <id>]
 hot-update build   --dir <built mini app> --out <release folder> --version <v>
                    [--channel <name>] [--rollout <0-100>] [--kill-switch] [--min-shell <v>]
-                   [--app <name>] [--key-id <id>] [--key-file <file>]
+                   [--app <name>] [--files-dir <name>] [--key-id <id>] [--key-file <file>]
 hot-update publish --out <release folder> --channel <name> --version <v>
                    [--rollout <0-100>] [--kill-switch] [--key-id <id>] [--key-file <file>]
 hot-update build-app --dir <web build> --out <release folder> --version <v> --app <app id>
@@ -601,6 +603,7 @@ hot-update build-app --dir <web build> --out <release folder> --version <v> --ap
                    [--kill-switch] [--key-id <id>] [--key-file <file>]
 hot-update public-key [--key-id <id>] [--key-file <file>]
 hot-update verify  --out <release folder> --channel <name> --public-key <file>
+                   [--files-dir <name>]
 hot-update csp     --cdn <origin> [--html <built index.html>] [--cached-scripts]
 ```
 
@@ -611,6 +614,12 @@ The release folder (upload it as it is; keep old `files/`, devices may still nee
 <out>/versions/<version>.json   each built version, unsigned (publish signs it for a channel)
 <out>/<channel>.json            the signed channel manifests: short cache (no-cache)
 ```
+
+**Another name for `files/`:** build with `--files-dir <name>` (`filesDir` of `buildRelease`), the CDN's releases and
+the built-in copy alike, and give the same name to `createHotUpdate({ filesDir })`, to `cachedScripts({ filesDir })`
+and to `hot-update verify --files-dir`. It is one folder name of letters, digits, `.`, `_` and `-`. The name is not in
+the manifest: to an app with another one the files are missing (`DOWNLOAD_FAILED`), so the version it has runs on, and
+the new one is not marked bad. Whole-bundle releases (`build-app`) always use `files/`.
 
 Serve it with **CORS** (`Access-Control-Allow-Origin`) for the shell's origin (`file://` and
 packaged apps send `Origin: null`; `*` is simplest, the files are public). The same functions

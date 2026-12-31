@@ -118,6 +118,12 @@ export async function openSigned(text: string, options: VerifyOptions, format: s
 /** A safe relative path of a release file: no leading `/`, no `.` or `..` part, no backslash, `?` or `#`. */
 export const PATH = /^(?!\/)(?!.*(^|\/)\.\.?(\/|$))[^\\?#]+$/;
 
+/** The folder of a release's files, with its `/`. Throws when `name` (default `"files"`) is not a plain folder name. */
+export function filesFolder(name = "files"): string {
+  if (!/^(?!\.\.?$)[\w.-]+$/.test(name)) throw new Error(`filesDir "${name}" is not a plain folder name.`);
+  return name + "/";
+}
+
 /** The file name a release file has on the CDN, under `files/`: its SHA-256 and the extension of its path. */
 export function storedName(file: { path: string; sha256: string }): string {
   const m = /\.[A-Za-z0-9]{1,8}$/.exec(file.path);
