@@ -161,6 +161,12 @@ describe("scriptRemotes", () => {
     await expect(app.meta()).rejects.toThrow(/1\.0\.0.*set no federation container/);
   });
 
+  it("runs a release whose links the CLI found (an older build of the mini app)", async () => {
+    const setup = releaseSetup(undefined, (dir, version) => fakeScriptDist(dir, version, { links: true }));
+    const { title } = await launch(setup, { store: storage()() }).meta();
+    expect(await resolveObjectURL(title!)!.text()).toContain("1.0.0");
+  });
+
   it("each kind of client refuses the other kind of release before it downloads a file", async () => {
     const modules = releaseSetup();
     const scripts = releaseSetup(undefined, fakeScriptDist);
@@ -180,15 +186,15 @@ describe("scriptRemotes", () => {
     const release = { app: "hello", version: "2.0.0", files: [], remoteEntry: "remoteEntry.js" };
     const url = (code: string) => env.createUrl(code, "text/javascript");
     const good = url("var hello = { init: function () {}, get: function () {} };");
-    expect(await env.importModule(good, { ...release, globalName: "hello" })).toHaveProperty("get");
+    expect(await env.importModule(good, { ...release, globalName: "hello" }, String)).toHaveProperty("get");
     for (const code of ["1;", "var hello = {};", "throw new Error('x');"])
-      await expect(env.importModule(url(code), { ...release, globalName: "hello" })).rejects.toMatchObject({
+      await expect(env.importModule(url(code), { ...release, globalName: "hello" }, String)).rejects.toMatchObject({
         code: "LOAD_FAILED",
         message: expect.stringMatching(/set no federation container as "hello"/),
       });
-    await expect(env.importModule(good, release)).rejects.toThrow(/names no global/);
+    await expect(env.importModule(good, release, String)).rejects.toThrow(/names no global/);
     blocked = true;
-    await expect(env.importModule(good, { ...release, globalName: "hello" })).rejects.toThrow(/did not run/);
+    await expect(env.importModule(good, { ...release, globalName: "hello" }, String)).rejects.toThrow(/did not run/);
   });
 
   it("webOS 4: IndexedDB with no room, the version runs from localStorage at the next launch", async () => {

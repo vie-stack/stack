@@ -44,10 +44,12 @@ Each optional part is its own subpath, so an app pays only for what it imports:
 
 | Import                               | For                                               | Size (min+gzip)                                   |
 | ------------------------------------ | ------------------------------------------------- | ------------------------------------------------- |
-| `@js-stack/hot-update`               | the shell (host)                                  | about 6.4 KB on top of the `@js-stack/micro` host |
+| `@js-stack/hot-update`               | the shell (host)                                  | about 7.0 KB on top of the `@js-stack/micro` host |
 | `@js-stack/hot-update/js-crypto`     | engines or pages without `crypto.subtle`          | about 2.4 KB more                                 |
 | `@js-stack/hot-update/at-start`      | an update that runs in the launch that finds it   | about 0.5 KB more                                 |
 | `@js-stack/hot-update/script`        | mini apps built as plain scripts (webOS 4)        | about 0.3 KB more                                 |
+| `@js-stack/hot-update/cached-script` | the same, their compiled code kept by the engine  | about 1 KB more                                   |
+| `@js-stack/hot-update/builtin`       | going back to the built-in version                | about 0.1 KB more                                 |
 | `@js-stack/hot-update/local-storage` | mini apps where IndexedDB has no room (webOS 4)   | about 1.9 KB more                                 |
 | `@js-stack/hot-update/tauri`         | a desktop or phone app's whole web bundle         | about 4.3 KB, alone (no micro host)               |
 | `@js-stack/hot-update/app-indexeddb` | IndexedDB when the app data folder cannot be used | about 5.6 KB more                                 |
@@ -243,6 +245,47 @@ const updates = createHotUpdate({
 - The signature check uses `crypto.subtle`, which Chrome 53 has in `file:` pages. Where a page has none, pass
   `crypto: webCrypto() || jsCrypto` ([Signatures and hashes](#signatures-and-hashes)).
 
+#### Compiled code kept between launches
+
+On the docs site: https://vie-stack.github.io/hot-update/old-engines#cached-scripts
+
+Chromium stores the compiled code of a script beside its entry in the HTTP cache. A script from a `blob:` or
+`file:` URL, `eval` or a script's own text has no such entry, so it is compiled at every launch.
+`cachedScripts()` runs the remote entry from its URL on the CDN instead, out of the HTTP cache:
+
+```ts
+import { cachedScripts } from "@js-stack/hot-update/cached-script";
+
+const url = "https://cdn.example.com/news/";
+const updates = createHotUpdate({
+  // ...as above, without `moduleEnv: scriptRemotes()`
+  url,
+  ...cachedScripts({ url }), // moduleEnv and read
+});
+```
+
+In a desktop Chromium 53, with a remote entry of 1.27 MB, compiling it took 171 to 200 ms at each launch from
+`blob:`, and 17 to 25 ms from the third launch on with `cachedScripts()`. The rest of a launch does not change.
+
+- **The checks stay.** The signature, and the stored copy of every file, are checked as before. The script tag has
+  the signed SHA-256 as its `integrity`: the engine runs those bytes or none.
+- **It needs no network at a launch.** The download puts the file in the HTTP cache. When the engine dropped it
+  (or has other bytes, or the script does not come within `timeout`), the stored copy runs in that launch, and the
+  file is put in the cache again `warmAfter` later. The built-in copy gains too when its version is on the CDN.
+- **The CDN** must serve `files/` with `Access-Control-Allow-Origin` and a `max-age` of a day or more
+  (`Cache-Control: public, max-age=31536000, immutable`). With less, the stored copy runs.
+- **The CSP** needs the CDN in `script-src`: `hot-update csp --cdn <origin> --cached-scripts`.
+- **Build the mini app with this version of `@js-stack/micro` or newer.** An older build has its files' addresses
+  written into the script at launch, so it runs from the stored copy.
+- The engine stores the compiled code at the second launch of a version, when it comes within three days of the
+  first, and uses it from the next one on.
+
+| Option      | Default    | What it does                                                                        |
+| ----------- | ---------- | ----------------------------------------------------------------------------------- |
+| `url`       | (required) | The release folder on the CDN: the `url` of `createHotUpdate`.                      |
+| `timeout`   | `1500`     | Milliseconds the script has to come from the HTTP cache; then the stored copy runs. |
+| `warmAfter` | `10000`    | Milliseconds after a stored copy ran at which its file is put in the HTTP cache.    |
+
 ### A release
 
 On the docs site: https://vie-stack.github.io/hot-update/releases
@@ -295,15 +338,16 @@ pnpm exec hot-update build --dir dist --out public/builtin/news --version 1.4.0 
 
 ### The `HotUpdate` object
 
-| Member        | What it does                                                                                                                                                 |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `plugin`      | The micro host plugin. Pass it in `plugins`.                                                                                                                 |
-| `start()`     | Chooses the version of this launch and starts the update check. Runs once (the plugin calls it at the mini app's first load); resolves with the `Launch`.    |
-| `check()`     | Fetches the channel's manifest, checks it, downloads a new version. Resolves with the resulting status. One check runs at a time.                            |
-| `markReady()` | The running version works: it becomes the last good version, its failed-start count is reset, and versions and files nothing points at any more are deleted. |
-| `applyNow()`  | When a downloaded version is waiting, reloads the app (it runs at once) and resolves `true`; else resolves `false`.                                          |
-| `status()`    | The current `HotUpdateStatus`.                                                                                                                               |
-| `launch()`    | What runs in this launch: `{ version, source: "builtin" \| "stored", rolledBack?: { from, to, reason }, applied?, atStart? }`.                               |
+| Member         | What it does                                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `plugin`       | The micro host plugin. Pass it in `plugins`.                                                                                                                 |
+| `start()`      | Chooses the version of this launch and starts the update check. Runs once (the plugin calls it at the mini app's first load); resolves with the `Launch`.    |
+| `check()`      | Fetches the channel's manifest, checks it, downloads a new version. Resolves with the resulting status. One check runs at a time.                            |
+| `markReady()`  | The running version works: it becomes the last good version, its failed-start count is reset, and versions and files nothing points at any more are deleted. |
+| `applyNow()`   | When a downloaded version is waiting, reloads the app (it runs at once) and resolves `true`; else resolves `false`.                                          |
+| `status()`     | The current `HotUpdateStatus`.                                                                                                                               |
+| `edit(change)` | Changes what is kept of the mini app, once no check is running. For parts that build on it, as `goBackToBuiltin` does.                                       |
+| `launch()`     | What runs in this launch: `{ version, source: "builtin" \| "stored", rolledBack?: { from, to, reason }, applied?, atStart? }`.                               |
 
 ### Statuses
 
@@ -373,6 +417,23 @@ fails later (it never shows its first screen) is what `markReady()` is for.
 
 A version marked bad is never activated or downloaded again on that device. Publish a fixed
 build under a new version.
+
+### Going back to the built-in version
+
+When your server says that there is no update any more, go back to the version in the store package:
+
+```ts
+import { goBackToBuiltin } from "@js-stack/hot-update/builtin";
+
+if (!(await goBackToBuiltin(updates))) location.reload(); // or leave it to the next launch
+```
+
+It waits for a running check, forgets the stored versions of this mini app and deletes the files only they
+use; other mini apps keep theirs. It resolves `true` when the built-in version is what runs in this launch:
+it runs already, or nothing was loaded yet (call it before the mini app loads, and no reload is needed). It
+resolves `false` when a stored version runs now: it goes on from memory, and the built-in one runs from the
+next launch or after a reload. The versions are not marked bad, so a later check takes what the channel names:
+stop checking (`checkOnStart: false`), or publish the built-in version on the channel.
 
 ## Channels, rollout and kill switch
 
@@ -477,7 +538,7 @@ On the docs site: https://vie-stack.github.io/hot-update/signatures
   (SHA-256 and P-256 verification in JavaScript, about 2.4 KB). `webCrypto() || jsCrypto` takes the
   engine's when there is one.
 - `jsCrypto` needs no `BigInt`, so it runs on webOS 4 (Chrome 53) too. A signature check is work for the
-  main thread: a few milliseconds on a laptop, more on a TV (not measured on one yet).
+  main thread: a few milliseconds on a laptop, 68 to 158 ms on a webOS 4.10 TV.
 - Without any crypto that works, the built-in copy still runs (it comes with the store package), its
   signature unchecked, and updates are off (`NO_CRYPTO`).
 - Every file's SHA-256 and size are checked when it is downloaded and, by default, at each launch.
@@ -526,7 +587,7 @@ hot-update build-app --dir <web build> --out <release folder> --version <v> --ap
                    [--kill-switch] [--key-id <id>] [--key-file <file>]
 hot-update public-key [--key-id <id>] [--key-file <file>]
 hot-update verify  --out <release folder> --channel <name> --public-key <file>
-hot-update csp     --cdn <origin> [--html <built index.html>]
+hot-update csp     --cdn <origin> [--html <built index.html>] [--cached-scripts]
 ```
 
 The release folder (upload it as it is; keep old `files/`, devices may still need them):
@@ -813,9 +874,14 @@ refused, rollback of a version that never calls `markReady()`, "needs store upda
 the JavaScript crypto, and both versions under the CSP of `hot-update csp`. For webOS 4 (`pnpm webos4:check`)
 the example is built with `preset: "webos4"` and opened from `file:` in headless Chrome without the built-ins
 Chrome 53 lacks: every script parses as ES2016 (so none has an `import()`), a stored version runs from
-IndexedDB, and from localStorage where IndexedDB refuses the writes, and a changed file is refused. An update taken
-during the start runs in that start, or in the next one when the CDN is slow, and `jsCrypto` verifies without
-`crypto.subtle`. The same check passes in a desktop Chromium 53; it has not run on a TV yet.
+IndexedDB, and from localStorage where IndexedDB refuses the writes, and a changed file is refused; a version
+whose script throws, a newer built-in version with no network, the way back to it, and a script from the HTTP
+cache are checked too. An update taken during the start runs in that start, or in the next one when the CDN is
+slow, and `jsCrypto` verifies without `crypto.subtle`. The same check passes in a desktop Chromium 53. A packaged app on a webOS 4.10 TV ran the
+download, an update during the start, the next start, no network, a wrong key, a changed byte, a remote that throws and one that never shows
+its first screen. There, checking the signature with `crypto.subtle` took 13 ms, then 5 to 6 ms, and the SHA-256 of
+989 KB 7 to 9 ms. With `jsCrypto` they took 158 ms, then 68 to 105 ms, and 313 to 368 ms. `cachedScripts()` has not run on a TV yet: whether its packaged apps keep an HTTP cache decides
+the gain.
 
 What only a real device can confirm: `blob:` module loading and `import()` of `blob:` URLs on
 each platform's engine, `crypto.subtle` in `file:` pages (Tizen) and in webOS apps, IndexedDB

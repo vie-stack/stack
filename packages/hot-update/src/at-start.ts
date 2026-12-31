@@ -147,6 +147,7 @@ export function createHotUpdateAtStart(options: HotUpdateAtStartOptions): HotUpd
       createLink: (...args) => hot.plugin.createLink!(...args),
     },
     start: () => (starting ||= start()),
+    edit: (change) => updates.start().then(() => hot.edit(change)),
     check: () => updates.start().then(() => hot.check()),
     markReady: () => updates.start().then(() => hot.markReady()),
     applyNow: () => updates.start().then(() => hot.applyNow()),

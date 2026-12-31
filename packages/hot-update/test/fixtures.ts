@@ -72,10 +72,14 @@ export function fakeDist(dir: string, version: string, options: { solid?: string
 
 /**
  * The same mini app as one plain script, as `microFederation({ preset: "webos4" })` leaves it: it sets the
- * global `hello`, and names its style sheet from its own address. `fault`: where it throws (`run`, `init`, `get`,
- * `module`).
+ * global `hello`, and names its style sheet from its own address, or asks its script tag for it. `links`: as an
+ * older version of micro wrote it, for the CLI to find. `fault`: where it throws (`run`, `init`, `get`, `module`).
  */
-export function fakeScriptDist(dir: string, version: string, o: { solid?: string; fault?: string } = {}) {
+export function fakeScriptDist(
+  dir: string,
+  version: string,
+  o: { solid?: string; fault?: string; links?: boolean } = {},
+) {
   fakeDist(dir, version);
   const manifest = JSON.parse(readFileSync(join(dir, "mf-manifest.json"), "utf8"));
   manifest.metaData.remoteEntry.type = "global";
@@ -85,11 +89,13 @@ export function fakeScriptDist(dir: string, version: string, o: { solid?: string
       `self["hello"]=(function(__jsStackMeta){`,
       `function fault(at) { if (at === ${JSON.stringify(o.fault || "")}) throw new Error("fault: " + at); }`,
       `fault("run");`,
-      `var css = new URL("./assets/style.css",__jsStackMeta.url).href;`,
+      o.links
+        ? `var css = new URL("./assets/style.css",__jsStackMeta.url).href;`
+        : `var m = __jsStackMeta, css = m.file ? m.file("assets/style.css") : new URL("./" + "assets/style.css",m.url).href;`,
       `return { init: function () { fault("init"); }, get: function () { fault("get"); return Promise.resolve(function () {`,
       `  fault("module");`,
       `  return { default: { meta: { name: "hello", version: ${JSON.stringify(version)}, title: css }, mount: function () {} } }; }); } };`,
-      `})({url:document.currentScript&&document.currentScript.src||location.href});`,
+      `})((function(s){return{url:s&&s.src||location.href,file:s&&s.__jsStackFile}})(document.currentScript));`,
     ].join("\n"),
   });
   for (const chunk of ["assets/part.js", "assets/lazy.js"]) rmSync(join(dir, chunk));

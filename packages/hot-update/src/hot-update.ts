@@ -138,6 +138,12 @@ export interface HotUpdate {
   markReady(): Promise<void>;
   /** Reloads the app now when a downloaded version is waiting. Resolves `false` (no reload) when none is. */
   applyNow(): Promise<boolean>;
+  /**
+   * Changes what is kept of this mini app, once no check is running, and saves it. For parts that build on
+   * it (`goBackToBuiltin` of `@js-stack/hot-update/builtin`). `change` gets the state and this launch. While
+   * no version was loaded, it also gets the built-in version, and may change `launch`: that version loads.
+   */
+  edit(change: (state: AppState, launch: Launch, builtin?: string) => void): Promise<void>;
   /** The current status. */
   status(): HotUpdateStatus;
   /** What runs in this launch, once `start()` resolved. */
@@ -615,6 +621,14 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
       state.lastGood = launch.version;
       await save();
       await exclusive(collect).catch(() => undefined);
+    },
+    async edit(change) {
+      const launch = await hot.start();
+      await exclusive(async () => {
+        if (state) change(state, launch, preparing ? undefined : builtinVersion);
+        await save();
+        await collect();
+      });
     },
     async applyNow() {
       await hot.start();

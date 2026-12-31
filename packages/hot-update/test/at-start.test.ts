@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createMicroHost } from "@js-stack/micro";
 import { createHotUpdate, type HotUpdateStatus } from "@js-stack/hot-update";
 import { createHotUpdateAtStart, type HotUpdateAtStartOptions } from "@js-stack/hot-update/at-start";
+import { goBackToBuiltin } from "@js-stack/hot-update/builtin";
 import { fakeModules, fakeTv, releaseSetup, until } from "./fixtures";
 
 let run = 0;
@@ -214,6 +215,36 @@ describe("createHotUpdateAtStart", () => {
     const app = launch(setup, tv);
     expect(await app.updates.start()).toEqual({ version: "2.0.0", source: "stored", atStart: "no-update" });
     expect((await tv.store().getState("hello"))!.failedStarts).toBe(1);
+  });
+
+  it("goes back to the built-in version: in this launch before the mini app loads, else from the next one", async () => {
+    for (const loaded of [false, true]) {
+      const setup = releaseSetup();
+      const tv = fakeTv();
+      setup.publish("2.0.0");
+      const app = launch(setup, tv);
+      expect(await app.updates.start()).toMatchObject({ version: "2.0.0", atStart: "applied" });
+      if (loaded) await app.version();
+      expect(await goBackToBuiltin(app.updates)).toBe(!loaded);
+      expect(await app.version()).toBe(loaded ? "2.0.0" : "1.0.0");
+      expect(app.updates.launch()!.source).toBe(loaded ? "stored" : "builtin");
+      setup.setOffline(true);
+      expect(await launch(setup, tv).version()).toBe("1.0.0");
+    }
+  });
+
+  it("a newer built-in version runs in place of the kept one", async () => {
+    const setup = releaseSetup();
+    const tv = fakeTv();
+    setup.publish("2.0.0");
+    expect(await launch(setup, tv).version()).toBe("2.0.0");
+    setup.pack("3.0.0");
+    for (const offline of [true, false]) {
+      setup.setOffline(offline);
+      const app = launch(setup, tv);
+      expect(await app.version()).toBe("3.0.0");
+      expect(app.updates.launch()).toMatchObject({ version: "3.0.0", source: "builtin" });
+    }
   });
 
   it("keeps the same state on the device as createHotUpdate, and starts once", async () => {

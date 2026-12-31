@@ -155,9 +155,8 @@ describe("the classic output", () => {
 describe("toClassic", () => {
   it("keeps addresses relative to the module they were written in", () => {
     const run = (code: string) =>
-      new Function("__jsStackRelative", "__jsStackMeta", `return ${toClassic(code, "assets/a.js")}`)(
-        (from: string, to: string) => new URL(to, "http://x/" + from).pathname.slice(1),
-        { url: "https://cdn.test/app/remoteEntry.js" },
+      new Function("__jsStackAddress", `return ${toClassic(code, "assets/a.js")}`)(
+        (from: string, to: string) => new URL(to, "https://cdn.test/app/" + from).href,
       );
     expect(run(`new URL("b.png", import.meta.url).href`)).toBe("https://cdn.test/app/assets/b.png");
     expect(run("new URL(`../b.png`, import.meta.url).href")).toBe("https://cdn.test/app/b.png");

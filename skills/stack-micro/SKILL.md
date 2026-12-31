@@ -71,7 +71,7 @@ Rules when changing it:
   federation plugin needs ES module chunks, so `writeClassic` runs in `writeBundle`, on the written files: it
   bundles `remoteEntry.js`, and the module scripts of each page, into one iife each with Vite's `build`, deletes
   the chunks and corrects `mf-manifest.json`. `toClassic` first replaces what a script cannot hold: `import.meta`
-  (`__jsStackMeta`, which hot-update's CLI looks for), and `import()` of a computed name (it finds the
+  (`__jsStackAddress`, which asks the script tag's `__jsStackFile` of hot-update first), and `import()` of a computed name (it finds the
   chunks the module names in a string, as the plugin's bootstrap does, and rejects for the rest). Tests:
   `test/classic.test.ts` (real builds, run on node:vm) and `pnpm webos4:check`. The federation plugin does nothing
   under Vitest without `MFE_VITE_NO_TEST_ENV_CHECK=true`.

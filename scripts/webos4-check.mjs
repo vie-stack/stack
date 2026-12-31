@@ -16,6 +16,8 @@
 // 7. Without hot-update (?direct), micro alone loads the plain script from its server.
 // 8. A version whose script throws: the built-in copy runs in the same launch.
 // 9. The app itself is updated to a newer built-in version, with no network: that one runs, not the kept one.
+// 10. Back to the built-in version by the app's own call.
+// 11. With ?cached the stored version's script runs from its URL, out of the HTTP cache, with no request.
 //
 // Chrome is driven by its debugging protocol, so CHROME_PATH may be a real Chromium 53 (a window opens: it has
 // no headless mode). On a newer one the built-ins Chrome 53 lacks are taken away before the page's scripts
@@ -54,13 +56,15 @@ const work = mkdtempSync(join(tmpdir(), "webos4-check-"));
 const cdn = join(work, "cdn");
 const app = join(work, "app");
 let tampered = false;
+/** How many times each file was asked for with ?cached. */
+const asked = {};
 const server = createServer((req, res) => {
   const path = new URL(req.url, "http://x").pathname;
   const file = path.startsWith("/direct/")
     ? join(work, "2.0.0", path.slice("/direct/".length))
     : path.startsWith("/broken/")
       ? join(work, "cdn-broken", path.slice("/broken/".length))
-      : join(cdn, path.replace(/^\/(good|bad|slow)\//, "/"));
+      : join(cdn, path.replace(/^\/(good|bad|slow|cached)\//, "/"));
   if (!existsSync(file)) return void res.writeHead(404, { "access-control-allow-origin": "*" }).end();
   let data = readFileSync(file);
   if (req.url.startsWith("/bad/") && file.endsWith(".js")) {
@@ -68,7 +72,10 @@ const server = createServer((req, res) => {
     data = Buffer.from(data.toString().replace("Hello, ", "Hacks, "));
     tampered = true;
   }
-  const send = () => res.writeHead(200, { "access-control-allow-origin": "*", "cache-control": "no-store" }).end(data);
+  if (path.startsWith("/cached/")) asked[path] = (asked[path] || 0) + 1;
+  // A CDN's headers: what is in files/ never changes.
+  const keep = path.startsWith("/cached/files/") ? "public, max-age=31536000, immutable" : "no-store";
+  const send = () => res.writeHead(200, { "access-control-allow-origin": "*", "cache-control": keep }).end(data);
   setTimeout(send, path.startsWith("/slow/files/") ? 3000 : 0);
 });
 
@@ -313,7 +320,7 @@ async function tamper(scripts = [OLD_ENGINE], name = "") {
   }
 }
 
-/** A version that throws and one kept from before a store update. */
+/** A version that throws, one kept from before a store update, and the way back. */
 async function faults() {
   const page = await open(at("good", "?cdn=" + origin + "/broken/"), [OLD_ENGINE]);
   try {
@@ -340,6 +347,36 @@ async function faults() {
       await page.evaluate(has("#launch", "Running hello 3.0.0 (built-in)")),
       "a newer built-in version runs in place of the kept one, with no network",
     );
+    await page.go(at("good"));
+    await page.until(has("#update", "2.0.0 is ready"), "the kept version was dropped: it is downloaded again");
+    await page.go(at("good", "?cdn=" + origin + "/none/"));
+    await page.until(shows(".hello .version", "v2.0.0"), "before going back");
+    await page.evaluate(`document.getElementById("go-back").click()`);
+    await page.until(shows(".hello .version", "v1.0.0"), "after going back");
+    check(await page.evaluate(has("#launch", "Running hello 1.0.0 (built-in)")), "goBackToBuiltin: 1.0.0 runs");
+  } finally {
+    await page.close();
+  }
+}
+
+/** The script of a stored version from its URL. */
+async function cached() {
+  const page = await open(at("good", "?cached&cdn=" + origin + "/cached/"), [OLD_ENGINE]);
+  try {
+    await page.go();
+    await page.until(has("#update", "2.0.0 is ready"), "?cached: the download");
+    const entry = Object.keys(asked).filter((path) => path.endsWith(".js"));
+    for (let i = 0; i < 3; i++) {
+      await page.go();
+      await page.until(shows(".hello .version", "v2.0.0"), "?cached: the stored version");
+      await page.until(shows("#ready", "yes"), "?cached: ready");
+    }
+    const ran = await page.evaluate(
+      `performance.getEntriesByType("resource").filter(function (e) { return /\\.js$/.test(e.name) && /^http/.test(e.name); }).map(function (e) { return e.name; }).join()`,
+    );
+    check(ran === origin + entry[0], `?cached: 2.0.0 runs from its URL (${ran || "it did not"})`);
+    check(entry.length === 1 && asked[entry[0]] === 1, `?cached: its script was asked for once (${asked[entry[0]]})`);
+    check(page.errors.length === 0, `?cached: no uncaught error (${page.errors.join("; ") || "none"})`);
   } finally {
     await page.close();
   }
@@ -428,7 +465,7 @@ try {
   }
   await Promise.all([atStart(), noSubtle()]);
   await Promise.all([update("IndexedDB", false), update("no room in IndexedDB", true), tamper()]);
-  await Promise.all([direct(), faults()]);
+  await Promise.all([direct(), faults(), cached()]);
 } catch (error) {
   check(false, error.stack || String(error));
 } finally {

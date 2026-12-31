@@ -496,8 +496,9 @@ export function loadPrivateKey(file?: string, env: NodeJS.ProcessEnv = process.e
  * and files are fetched), `blob:` for scripts, styles, images, fonts and media (verified files
  * run from `blob:` URLs), and the hash of each inline script of the shell's built `index.html`
  * (the legacy polyfills of the TV preset of @js-stack/micro/vite). `cdn` is an origin (`https://cdn.example.com`).
+ * `cachedScripts`: for an app with `@js-stack/hot-update/cached-script`, whose scripts run from the CDN's URL.
  */
-export function contentSecurityPolicy(cdn: string, html?: string): string {
+export function contentSecurityPolicy(cdn: string, html?: string, cachedScripts?: boolean): string {
   const origin = new URL(cdn).origin;
   const hashes: string[] = [];
   const inline = /<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
@@ -506,7 +507,7 @@ export function contentSecurityPolicy(cdn: string, html?: string): string {
   }
   return [
     "default-src 'self'",
-    ["script-src 'self' blob:", ...hashes].join(" "),
+    ["script-src 'self' blob:", ...(cachedScripts ? [origin] : []), ...hashes].join(" "),
     "style-src 'self' 'unsafe-inline' blob:",
     "img-src 'self' blob: data:",
     "font-src 'self' blob: data:",

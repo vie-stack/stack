@@ -7,6 +7,8 @@ import { createHotUpdateAtStart } from "@js-stack/hot-update/at-start";
 import { jsCrypto } from "@js-stack/hot-update/js-crypto";
 import { localStorageFallback } from "@js-stack/hot-update/local-storage";
 import { scriptRemotes } from "@js-stack/hot-update/script";
+import { cachedScripts } from "@js-stack/hot-update/cached-script";
+import { goBackToBuiltin } from "@js-stack/hot-update/builtin";
 
 // Query parameters of the example page:
 // - ?direct: load hello from its own server (http://localhost:5181) without hot-update.
@@ -14,6 +16,7 @@ import { scriptRemotes } from "@js-stack/hot-update/script";
 // - ?readyTimeout=<ms>: how long a stored version has to report ready (default 5000).
 // - ?atstart[=<ms>]: take an update during the start, waiting that long for it (default 5000).
 // - ?cdn=<url>: another release folder (its manifests must be signed with the same key).
+// - ?cached (the webOS 4 build only): run hello's script from its URL, so the engine keeps its compiled code.
 // - ?jscrypto: verify with the JavaScript fallback instead of crypto.subtle.
 const params = new URLSearchParams(location.search);
 const direct = params.has("direct");
@@ -21,6 +24,8 @@ const direct = params.has("direct");
 // and a version IndexedDB has no room for is kept in localStorage.
 const webos4 = import.meta.env.VITE_WEBOS4 === "1";
 const manifest = import.meta.env.VITE_HELLO_MANIFEST || "http://localhost:5181/mf-manifest.json";
+
+const url = params.get("cdn") || import.meta.env.VITE_HOT_UPDATE_URL || "http://localhost:5182/hello/";
 
 const [status, setStatus] = createSignal<HotUpdateStatus>({ state: "idle" });
 const [launch, setLaunch] = createSignal<Launch>();
@@ -32,7 +37,7 @@ const [ready, setReady] = createSignal(false);
 const create = params.has("atstart") ? createHotUpdateAtStart : createHotUpdate;
 const updates = create({
   app: "hello",
-  url: params.get("cdn") || import.meta.env.VITE_HOT_UPDATE_URL || "http://localhost:5182/hello/",
+  url,
   channel: params.get("channel") || "production",
   builtin: "./builtin/hello/",
   publicKeys: __HOT_UPDATE_KEYS__,
@@ -43,6 +48,7 @@ const updates = create({
   onStatus: setStatus,
   ...(params.has("atstart") ? { startTimeout: Number(params.get("atstart") || 5000) } : {}),
   ...(webos4 ? { moduleEnv: scriptRemotes(), store: localStorageFallback() } : {}),
+  ...(webos4 && params.has("cached") ? cachedScripts({ url }) : {}),
 });
 if (!direct) updates.start().then(setLaunch);
 
@@ -103,7 +109,10 @@ function Updates() {
       <p>
         Update: <span id="update">{describe(status())}</span>{" "}
         <button onClick={() => updates.applyNow()}>apply now</button>{" "}
-        <button onClick={() => updates.check()}>check again</button>
+        <button onClick={() => updates.check()}>check again</button>{" "}
+        <button id="go-back" onClick={() => goBackToBuiltin(updates).then((now) => now || location.reload())}>
+          back to the built-in version
+        </button>
       </p>
       <p>
         Ready: <span id="ready">{ready() ? "yes" : "not yet"}</span>

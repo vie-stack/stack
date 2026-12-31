@@ -7,12 +7,13 @@ import { join, posix, relative, resolve, sep } from "node:path";
 import { build, parseAst } from "vite";
 
 /**
- * What stands for `import.meta` in a classic script: a parameter of the function around it, whose
- * `url` is the script's own address. The minifier keeps its name, so `hot-update build` finds
- * `new URL(x, __jsStackMeta.url)` and points it at the verified file.
+ * What stands for `import.meta` in a classic script: a parameter of the function around it. Its `url` is the
+ * script's own address, and its `file`, when the script tag has one (`__jsStackFile`, set by
+ * `@js-stack/hot-update/script`), gives the address of a file of the build. So the script's text needs no change
+ * to run from another place than its files.
  */
 export const SCRIPT_META = "__jsStackMeta";
-const RELATIVE = "__jsStackRelative";
+const ADDRESS = "__jsStackAddress";
 const IMPORT = "__jsStackImport";
 const NO_IMPORT = "__jsStackNoImport";
 
@@ -75,11 +76,11 @@ export function toClassic(code: string, from: string, chunks: string[] = []): st
   const edits: [start: number, end: number, by: string][] = [];
   const has = (path: string) => chunks.indexOf(path) >= 0;
   const named: Record<string, true> = {};
-  const url = (arg: string) => `new URL(${RELATIVE}(${JSON.stringify(from)},${arg}),${SCRIPT_META}.url)`;
+  const address = `${ADDRESS}(${JSON.stringify(from)},`;
   const computed: number[] = [];
   const visit = (n: Node): boolean | void => {
     if (isMeta(n)) {
-      edits.push([n.start, n.end, `{url:${url(JSON.stringify(posix.basename(from)))}.href}`]);
+      edits.push([n.start, n.end, `{url:${address}${JSON.stringify(posix.basename(from))})}`]);
       return true;
     }
     const value = text(n);
@@ -97,8 +98,8 @@ export function toClassic(code: string, from: string, chunks: string[] = []): st
     } else if (n.type === "NewExpression" && (n.callee as { name?: string }).name === "URL") {
       const [arg, base] = n.arguments as Node[];
       if (base && base.type === "MemberExpression" && isMeta(base.object as Node)) {
-        edits.push([n.start, arg.start, `new URL(${RELATIVE}(${JSON.stringify(from)},`]);
-        edits.push([arg.end, n.end, `),${SCRIPT_META}.url)`]);
+        edits.push([n.start, arg.start, `new URL(${address}`]);
+        edits.push([arg.end, n.end, "))"]);
         walk(arg, visit);
         return true;
       }
@@ -162,13 +163,13 @@ async function bundle(options: ClassicOptions, entries: string[], file: string, 
   return [
     global ? `self[${JSON.stringify(global)}]=` : "",
     `(function(${SCRIPT_META}){`,
-    `function ${RELATIVE}(from,to){var u=new URL(to,"http://js-stack.invalid/"+from);`,
-    `return u.host==="js-stack.invalid"?${JSON.stringify(up)}+u.href.slice(24):u.href}`,
+    `function ${ADDRESS}(from,to){var u=new URL(to,"http://js-stack.invalid/"+from),p=u.href.slice(24),m=${SCRIPT_META};`,
+    `return u.host!=="js-stack.invalid"?u.href:m.file?m.file(p):new URL(${JSON.stringify(up)}+p,m.url).href}`,
     `function ${NO_IMPORT}(id){return Promise.reject(new TypeError("This build has no import(): "+id))}`,
     `function ${IMPORT}(files){return function(id){return files[id]?files[id]():${NO_IMPORT}(id)}}`,
     `\n${code}\n`,
     global ? "return container" : "",
-    `})({url:document.currentScript&&document.currentScript.src||location.href});\n`,
+    `})((function(s){return{url:s&&s.src||location.href,file:s&&s.__jsStackFile}})(document.currentScript));\n`,
   ].join("");
 }
 
