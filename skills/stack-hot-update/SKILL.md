@@ -102,7 +102,11 @@ older build has `new URL(x, __jsStackMeta.url)` (`SCRIPT_META`), which `findLink
 and `async = false`: Chromium keeps compiled code only of a script with an http(s) URL, and Chromium 53 of none that
 is async (measure with a trace: `V8.CompileCode`, `V8.CompileDeserialize`). Whatever fails there but the script's own
 throw ends in the `blob:` copy.
-Another `.js` file or an `import()` is an error: it would load by URL. SystemJS is not supported (rolldown writes
+A mini app built with micro's `split` is several such scripts, in the same signed format: the loader is in its
+`remoteEntry.js` and asks `__jsStackFile` for each chunk, so nothing of it is in the client, and an installed app runs both
+kinds. `chunkErrors` (`src/node/links.ts`) reads the list in the entry (`__jsStackChunks`) and refuses a script that is not
+in it, one that is missing or not in the loader's wrapper, and a name it does not have. An `import()` is an error: it
+would load by URL. SystemJS is not supported (rolldown writes
 no such format).
 
 `localStorageFallback()` is a `HotStore`: every call runs in one queue for all the stores of a page
@@ -110,7 +114,8 @@ no such format).
 that localStorage is the store. `page.used` names the files a download counts on before a release names them: a
 move must take them along. An IndexedDB that answers no read is not empty (see `silent` below).
 
-Tests: `test/script.test.ts` (script tags on node:vm, where `import()` rejects), `test/local-storage.test.ts`,
+Tests: `test/script.test.ts` (script tags on node:vm, where `import()` rejects), `test/split.test.ts` (several scripts,
+made by micro's own `splitRemote`: `fakeSplitDists` in `test/fixtures.ts`), `test/local-storage.test.ts`,
 and `pnpm webos4:check` (from `file:`; also with a Chromium 53 as `CHROME_PATH`).
 
 ## Release format

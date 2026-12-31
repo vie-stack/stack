@@ -17,7 +17,7 @@ import {
   type ReleaseFile,
   type SignedManifest,
 } from "../types";
-import { SCRIPT_META, findLinks } from "./links";
+import { SCRIPT_META, chunkErrors, findLinks } from "./links";
 
 /** Files of a built mini app that are not part of a release: its own page, build stats, source maps. */
 export const SKIPPED = [/^index\.html$/, /^mf-stats\.json$/, /^\.vite\//, /\.map$/, /(^|\/)\./];
@@ -96,8 +96,8 @@ export interface BuiltRelease {
 /**
  * Builds a release from a built mini app: hashes every file, finds the links of its JavaScript
  * and CSS, checks that it can be loaded from verified files (an ES module remote with no static import
- * cycle and no import outside the release, or a remote that is one plain script), and writes the
- * release folder:
+ * cycle and no import outside the release, or a remote of plain scripts: one, or those of the `split` option of
+ * `@js-stack/micro/vite`), and writes the release folder:
  *
  * ```text
  * <out>/files/<sha256>.<ext>     every file, by content (upload once, cache forever; `filesDir` names the folder)
@@ -148,6 +148,8 @@ export function buildRelease(options: BuildReleaseOptions): BuiltRelease {
   }
   const files: ReleaseFile[] = [];
   const data: Record<string, Buffer> = {};
+  /** The plain scripts of a remote of that kind, by path. */
+  const scripts: Record<string, string> = {};
   for (const path of paths) {
     const bytes = readFileSync(join(dir, path));
     data[path] = bytes;
@@ -160,25 +162,21 @@ export function buildRelease(options: BuildReleaseOptions): BuiltRelease {
     if (/\.(m?js|css)$/i.test(path)) {
       const code = bytes.toString("utf8");
       const isEntry = script && path === remoteEntry;
-      if (script && !isEntry && !/\.css$/i.test(path)) {
-        errors.push(
-          `${path}: a plain script remote is one file: "${remoteEntry}" would load this one by URL, unverified. ` +
-            `Build every chunk into it (preset "webos4" of @js-stack/micro/vite does)`,
-        );
-        continue;
-      }
+      const isScript = script && !/\.css$/i.test(path);
+      if (isScript) scripts[path] = code;
       if (isEntry && /\bcurrentScript\b/.test(code) && !code.includes(SCRIPT_META))
         warnings.push(
           `${path} reads its own address (document.currentScript), which is a blob: URL here: images and ` +
             `styles it loads next to it will not be found.`,
         );
-      const found = findLinks(path, code, { paths: pathSet, publicPath, script: isEntry });
+      const found = findLinks(path, code, { paths: pathSet, publicPath, script: isScript });
       errors.push(...found.errors);
       warnings.push(...found.warnings);
       if (found.links.length) file.links = found.links;
     }
     files.push(file);
   }
+  if (scripts[remoteEntry] !== undefined) errors.push(...chunkErrors(remoteEntry, scripts));
   if (!pathSet.has(remoteEntry)) errors.push(`the remote entry "${remoteEntry}" is not in ${dir}`);
   try {
     loadOrder(files);

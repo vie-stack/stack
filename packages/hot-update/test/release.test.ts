@@ -1,9 +1,9 @@
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { createModules, loadOrder, rewrite, SCRIPT_MANIFEST_FORMAT, type Release } from "@js-stack/hot-update";
 import { buildRelease, findLinks, main } from "@js-stack/hot-update/node";
-import { fakeDist, fakeModules, fakeScriptDist, tempDir, testKey, writeTree } from "./fixtures";
+import { fakeDist, fakeModules, fakeScriptDist, fakeSplitDists, tempDir, testKey, writeTree } from "./fixtures";
 
 const ctx = (paths: string[], publicPath?: string) => ({ paths: new Set(paths), publicPath });
 
@@ -196,13 +196,71 @@ describe("buildRelease", () => {
     const build = () => buildRelease({ dir, out: join(tempDir(), "out"), version: "1.0.0" });
     fakeScriptDist(dir, "1.0.0", { links: true });
     writeTree(dir, { "assets/chunk.js": "self.chunk = 1;" });
-    expect(build).toThrow(/assets\/chunk.js: a plain script remote is one file/);
+    expect(build).toThrow(/assets\/chunk.js: "remoteEntry.js" is one plain script and would load this one by URL/);
     fakeScriptDist(tempDir(), "1.0.0");
     rmSync(join(dir, "assets/chunk.js"));
     writeTree(dir, { "remoteEntry.js": `var hello = {}; function f(u) { return import(u); }` });
     expect(build).toThrow(/remoteEntry.js:1: import\(\) in a plain script/);
     writeTree(dir, { "remoteEntry.js": `var hello = { at: document.currentScript.src };` });
     expect(build().warnings).toEqual([expect.stringMatching(/reads its own address/)]);
+  });
+
+  describe("a remote of several plain scripts", () => {
+    let dist: Awaited<ReturnType<typeof fakeSplitDists>>;
+    beforeAll(async () => {
+      dist = await fakeSplitDists(["2.0.0"]);
+    });
+    /** Builds its release after `change` to a script, found by the name of its chunk. */
+    const release = (
+      chunk: string,
+      change: (text: string) => string | undefined,
+      more: Record<string, string> = {},
+    ) => {
+      const dir = tempDir();
+      dist(join(dir, "dist"), "2.0.0");
+      const file = readdirSync(join(dir, "dist"), { recursive: true })
+        .map(String)
+        .find((f) => f.replace(/^assets[\\/]/, "").startsWith(chunk) && f.endsWith(".js"))!;
+      const text = change(readFileSync(join(dir, "dist", file), "utf8"));
+      if (text === undefined) rmSync(join(dir, "dist", file));
+      else writeTree(join(dir, "dist"), { [file]: text });
+      writeTree(join(dir, "dist"), more);
+      return () => buildRelease({ dir: join(dir, "dist"), out: join(dir, "out"), version: "2.0.0" }).release;
+    };
+
+    it("records every script with its size and SHA-256", () => {
+      const built = release("libs", (t) => t)();
+      expect(built.remoteType).toBe("script");
+      const scripts = built.files.filter((f) => f.path.endsWith(".js"));
+      expect(scripts.map((f) => f.path.replace(/-.{8}\.js$/, ""))).toEqual(
+        expect.arrayContaining(["assets/entry", "assets/lazy", "assets/libs", "remoteEntry.js"]),
+      );
+      for (const f of scripts) expect(f).toMatchObject({ sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    });
+
+    it("refuses a script that is not in its list, one that is missing, and links to what it does not have", () => {
+      const same = (t: string) => t;
+      expect(release("libs", same, { "assets/x.js": "self.x = 1;" })).toThrow(
+        /x\.js: "remoteEntry\.js" has no such chunk/,
+      );
+      expect(release("lazy", () => undefined)).toThrow(
+        /its chunk "lazy" is "assets\/lazy-.{8}\.js", which is not a file/,
+      );
+      expect(release("libs", (t) => "self.x = 1;" + t)).toThrow(/libs-.*: it is not a chunk/);
+      expect(release("libs", () => "self.x = 1;")).toThrow(/libs-.*: it is not a chunk/);
+      expect(release("lazy", (t) => t.replace(`Require("libs")`, `Require("other")`))).toThrow(
+        /import of "other", which is no chunk/,
+      );
+      expect(release("entry", (t) => t.replace(`Import("lazy")`, `Import("https://x.test/a.js")`))).toThrow(
+        /import of "https:\/\/x\.test\/a\.js"/,
+      );
+      expect(release("lazy", (t) => t.replace(`Require("libs")`, `Require("entry")`))).toThrow(
+        /does not load "entry" before it/,
+      );
+      expect(release("lazy", (t) => t.replace(`"use strict";`, `"use strict";import("./a.js");`))).toThrow(
+        /import\(\) in a plain script/,
+      );
+    });
   });
 
   it("gives files whose links all lead to other blobs", () => {

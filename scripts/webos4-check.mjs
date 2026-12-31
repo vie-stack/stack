@@ -19,6 +19,11 @@
 // 10. Back to the built-in version by the app's own call.
 // 11. With ?cached the stored version's script runs from its URL, out of the HTTP cache, with no request.
 // 12. A script the CDN damaged once, kept in the HTTP cache for a year: the next start after the repair gets it.
+// 13. hello as several plain scripts (`split: true`), under a Content-Security-Policy with no 'unsafe-eval': built
+//     in, then stored, a lazy part of each, every script from a file of the app or a blob: URL; an update of its
+//     own code downloads no library again; then to one script and, in another app, from one script to several.
+// 14. A changed chunk is refused; a lazy part that throws gives an error the app shows, and the version stays;
+//     ?cached runs a split version too.
 //
 // Chrome is driven by its debugging protocol, so CHROME_PATH may be a real Chromium 53 (a window opens: it has
 // no headless mode). On a newer one the built-ins Chrome 53 lacks are taken away before the page's scripts
@@ -63,22 +68,27 @@ let damaged = true;
 const asked = {};
 const server = createServer((req, res) => {
   const path = new URL(req.url, "http://x").pathname;
-  const file = path.startsWith("/direct/")
-    ? join(work, "2.0.0", path.slice("/direct/".length))
-    : path.startsWith("/broken/")
-      ? join(work, "cdn-broken", path.slice("/broken/".length))
-      : join(cdn, path.replace(/^\/(good|bad|slow|cached|damaged)\//, "/"));
+  const split = /^\/(split[\w-]+)\/(.*)/.exec(path);
+  const file = split
+    ? join(work, split[1].replace("-bad", ""), split[2])
+    : path.startsWith("/direct/")
+      ? join(work, "2.0.0", path.slice("/direct/".length))
+      : path.startsWith("/broken/")
+        ? join(work, "cdn-broken", path.slice("/broken/".length))
+        : join(cdn, path.replace(/^\/(good|bad|slow|cached|damaged)\//, "/"));
   if (!existsSync(file)) return void res.writeHead(404, { "access-control-allow-origin": "*" }).end();
   let data = readFileSync(file);
-  if (req.url.startsWith("/bad/") && file.endsWith(".js")) {
+  if (/^\/(bad|split2-bad)\//.test(req.url) && file.endsWith(".js")) {
     // The same length: only its SHA-256 tells.
     data = Buffer.from(data.toString().replace("Hello, ", "Hacks, "));
     tampered = true;
   }
   if (damaged && path.startsWith("/damaged/") && file.endsWith(".js")) data[data.length - 2] ^= 1;
-  if (/^\/(cached|damaged)\//.test(path)) asked[path] = (asked[path] || 0) + 1;
+  if (/^\/(cached|damaged|split\w+)\//.test(path)) asked[path] = (asked[path] || 0) + 1;
   // A CDN's headers: what is in files/ never changes.
-  const keep = /^\/(cached\/files|damaged)\//.test(path) ? "public, max-age=31536000, immutable" : "no-store";
+  const keep = /^\/(cached\/files|split2\/files|damaged)\//.test(path)
+    ? "public, max-age=31536000, immutable"
+    : "no-store";
   const send = () => res.writeHead(200, { "access-control-allow-origin": "*", "cache-control": keep }).end(data);
   setTimeout(send, path.startsWith("/slow/files/") ? 3000 : 0);
 });
@@ -420,6 +430,115 @@ async function repaired() {
   }
 }
 
+/** The scripts a page ran, from here on: the address of each script tag, and of what was fetched as a script. */
+const SCRIPTS = `(function () {
+  window.ran = [];
+  var add = Node.prototype.appendChild;
+  Node.prototype.appendChild = function (n) {
+    if (n && n.tagName === "SCRIPT") window.ran.push(n.src);
+    return add.apply(this, arguments);
+  };
+})();`;
+
+/** Presses More, and waits for the lazy part of `version`. */
+async function more(page, version, name) {
+  await page.evaluate(`document.querySelector(".hello .load-more").click()`);
+  await page.until(has(".hello .more", `v${version} was loaded`), `${name}: the lazy part`);
+}
+
+/** hello in several plain scripts, and to one script and back. */
+async function split() {
+  const page = await open(at("split", `?cdn=${origin}/split2/`), [OLD_ENGINE, SCRIPTS]);
+  try {
+    const scripts = (n, kind) =>
+      page.evaluate(`window.ran.length > ${n} && window.ran.every(function (s) { return /^${kind}:/.test(s); })`);
+    await page.go();
+    await page.until(shows(".hello .version", "v1.0.0"), "split: the built-in copy");
+    await more(page, "1.0.0", "split, built in");
+    await page.until(has("#update", "2.0.0 is ready"), "split: the download");
+    check(await scripts(3, "(blob|file)"), "split: the built-in copy and its lazy part run");
+    await page.go(at("split", `?cdn=${origin}/split3/`));
+    await page.until(shows(".hello .version", "v2.0.0"), "split: the stored version");
+    const before = await page.evaluate("window.ran.length");
+    await more(page, "2.0.0", "split, stored");
+    const lazy = (await page.evaluate("window.ran.length")) - before;
+    check(await scripts(3, "blob"), "split: every script of the stored version is a blob: URL of a checked file");
+    check(lazy >= 1, `split: the lazy part's script runs when it is asked for (${lazy})`);
+    await page.until(has("#update", "3.0.0 is ready"), "split: the next version");
+    const files = (v) => JSON.parse(readFileSync(join(work, `split${v}`, `versions/${v}.0.0.json`), "utf8")).files;
+    const got = Object.keys(asked).filter((p) => p.startsWith("/split3/files/"));
+    const old = files(2).map((f) => f.sha256);
+    const fresh = files(3).filter((f) => old.indexOf(f.sha256) < 0);
+    const libs = files(3).filter((f) => /\/libs-[^/]*\.js$/.test(f.path));
+    check(
+      libs.length === 1 && old.indexOf(libs[0].sha256) >= 0 && got.length === new Set(fresh.map((f) => f.sha256)).size,
+      `split: an update of the app's code downloads ${got.length} of ${files(3).length} files, and not the libraries`,
+    );
+    await page.go(at("split", `?cdn=${origin}/splitone/`));
+    await page.until(shows(".hello .version", "v3.0.0"), "split: 3.0.0");
+    await page.until(has("#update", "4.0.0 is ready"), "split: a version in one script");
+    await page.go(at("split", `?cdn=${origin}/none/`));
+    await page.until(shows(".hello .version", "v4.0.0"), "split: 4.0.0");
+    await more(page, "4.0.0", "one script");
+    check(await scripts(0, "blob"), "split: a version in one script comes after one in several");
+    check(page.errors.length === 0, `split: no uncaught error (${page.errors.join("; ") || "none"})`);
+  } finally {
+    await page.close();
+  }
+}
+
+/** An app with a built-in copy in one script takes a version in several; ?cached, and a changed chunk. */
+async function toSplit(name, query, bad) {
+  const page = await open(at("good", `?${query}cdn=${origin}/split2${bad ? "-bad" : ""}/`), [OLD_ENGINE]);
+  try {
+    await page.go();
+    if (bad) {
+      await page.until(has("#update", "error BAD_FILE"), `${name}: it is refused`);
+      await page.go();
+      await page.until(shows(".hello .version", "v1.0.0"), `${name}: the built-in copy`);
+      return check(await page.evaluate(has("#launch", "built-in")), `${name}: it is refused, 1.0.0 stays`);
+    }
+    await page.until(has("#update", "2.0.0 is ready"), `${name}: the download`);
+    for (let i = 0; i < 2; i++) {
+      await page.go();
+      await page.until(shows(".hello .version", "v2.0.0"), `${name}: the stored version`);
+      await page.until(shows("#ready", "yes"), `${name}: ready`);
+      await more(page, "2.0.0", name);
+    }
+    check(page.errors.length === 0, `${name}: 2.0.0 and its lazy part run (${page.errors.join("; ") || "no error"})`);
+  } finally {
+    await page.close();
+  }
+}
+
+/** A lazy part that throws, after the first screen. */
+async function lazyFault() {
+  const page = await open(at("split", `?cdn=${origin}/splitfault/`), [OLD_ENGINE]);
+  try {
+    await page.go();
+    await page.until(has("#update", "2.6.0 is ready"), "a lazy part that throws: the download");
+    for (let i = 0; i < 2; i++) {
+      await page.go();
+      // Its text is that of 2.0.0.
+      await page.until(shows(".hello .version", "v2.0.0"), "a lazy part that throws: the version runs");
+      await page.until(shows("#ready", "yes"), "a lazy part that throws: ready");
+      await page.evaluate(`document.querySelector(".hello .load-more").click()`);
+      await page.until(
+        has(".hello .more-error", "More did not load: broken part"),
+        "a lazy part that throws: the error",
+      );
+    }
+    await page.evaluate(`document.querySelector(".hello button").click()`);
+    await page.until(shows(".hello button", "Pressed 1 times"), "a lazy part that throws: the app goes on");
+    check(
+      await page.evaluate(has("#launch", "Running hello 2.6.0 (stored)")),
+      "a lazy part that throws: the app shows the error and goes on, and the version stays at the next start",
+    );
+  } finally {
+    await page.close();
+  }
+}
+
 let origin;
 const at = (name, query = "") => pathToFileURL(join(app, name, "index.html")).href + query;
 try {
@@ -453,12 +572,15 @@ try {
     { __HOT_UPDATE_KEYS__: JSON.stringify({ check: keys.publicKey }) },
   );
   // Two more versions of hello, from the text of 2.0.0: a newer one, and one that throws.
-  const copy = (version, change) => {
-    cpSync(join(work, "2.0.0"), join(work, version), { recursive: true });
-    const file = join(work, version, "remoteEntry.js");
+  const copy = (version, change, from = "2.0.0", script = /^remoteEntry\.js$/) => {
+    cpSync(join(work, from), join(work, version), { recursive: true });
+    const name = readdirSync(join(work, version), { recursive: true })
+      .map(String)
+      .find((f) => script.test(f));
+    const file = join(work, version, name);
     const text = readFileSync(file, "utf8");
     writeFileSync(file, change(text));
-    if (readFileSync(file, "utf8") === text) throw new Error(`${version} is the same as 2.0.0.`);
+    if (readFileSync(file, "utf8") === text) throw new Error(`${version} is the same as ${from}.`);
   };
   copy("3.0.0", (text) => text.split("2.0.0").join("3.0.0"));
   copy("2.5.0", (text) => `throw new Error("broken");\n${text}`);
@@ -484,9 +606,31 @@ try {
     channel: "production",
     ...sign,
   });
+  // The same in several scripts.
+  process.env.EXAMPLE_SPLIT = "1";
+  for (const version of ["1.0.0", "2.0.0", "3.0.0"])
+    await vite("hello", join(work, `${version}-split`), { VITE_HELLO_VERSION: version });
+  copy("4.0.0", (text) => text.split("2.0.0").join("4.0.0"));
+  copy("2.6.0", (t) => t.replace(`"use strict";`, `throw new Error("broken part");`), "2.0.0-split", /More-[^/]*\.js$/);
+  cpSync(join(app, "good"), join(app, "split"), { recursive: true });
+  rmSync(join(app, "split/builtin"), { recursive: true });
+  const page = join(app, "split/index.html");
+  const csp = `<meta http-equiv="Content-Security-Policy" content="script-src file: blob: 'unsafe-inline'">`;
+  writeFileSync(page, readFileSync(page, "utf8").replace("<head>", `<head>${csp}`));
+  for (const [dir, out, version, channel] of [
+    ["1.0.0-split", join(app, "split/builtin/hello"), "1.0.0", "builtin"],
+    ["2.0.0-split", join(work, "split2"), "2.0.0", "production"],
+    ["2.6.0", join(work, "splitfault"), "2.6.0", "production"],
+    ["3.0.0-split", join(work, "split3"), "3.0.0", "production"],
+    ["4.0.0", join(work, "splitone"), "4.0.0", "production"],
+  ]) {
+    buildRelease({ dir: join(work, dir), out, version, channel, ...sign });
+    // A channel's number is the time.
+    await sleep(5);
+  }
   check(release.remoteType === "script" && release.globalName === "hello", "the release says it is a plain script");
 
-  for (const dir of [join(work, "2.0.0"), join(app, "good")]) {
+  for (const dir of [join(work, "2.0.0"), join(work, "2.0.0-split"), join(app, "good")]) {
     const files = readdirSync(dir, { recursive: true }).map(String);
     for (const file of files.filter((f) => f.endsWith(".js") && !f.includes("builtin"))) {
       const code = readFileSync(join(dir, file), "utf8");
@@ -504,6 +648,13 @@ try {
   await Promise.all([atStart(), noSubtle()]);
   await Promise.all([update("IndexedDB", false), update("no room in IndexedDB", true), tamper()]);
   await Promise.all([direct(), faults(), cached(), repaired()]);
+  await Promise.all([
+    split(),
+    lazyFault(),
+    toSplit("from one script to several", ""),
+    toSplit("?cached, several scripts", "cached&"),
+    toSplit("a changed chunk", "", true),
+  ]);
 } catch (error) {
   check(false, error.stack || String(error));
 } finally {
@@ -515,4 +666,4 @@ if (failures.length) {
   console.error(`webOS 4 check failed:\n  ${failures.join("\n  ")}`);
   process.exit(1);
 }
-console.log("webOS 4 check passed: the packaged host updates a mini app that is a plain script, from file:.");
+console.log("webOS 4 check passed: the packaged host updates a mini app of plain scripts, one or several, from file:.");

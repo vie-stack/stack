@@ -245,7 +245,8 @@ same plugin as the build (`domStyles` from `packages/renderer/dom-stylex.js`, in
 host with `EXAMPLE_PRESET=webos4` into a temp folder, checks that every script parses as ES2016 and names no
 built-in Chrome 53 lacks, and opens the host from `file:`, each case in a profile (a TV) of its own: an update
 kept in IndexedDB, one where IndexedDB refuses writes, a changed file, an update taken during the start
-(`?atstart`, in time and from a slow CDN), and a page with no `crypto.subtle` nor `BigInt`. A current Chrome loses the newer built-ins
+(`?atstart`, in time and from a slow CDN), a page with no `crypto.subtle` nor `BigInt`, and hello in several files
+(`EXAMPLE_SPLIT=1`: its lazy part, what an update downloads, one script to several and back, a chunk that throws). A current Chrome loses the newer built-ins
 first (`OLD_ENGINE`). Playwright cannot drive a Chromium 53, so the script speaks the debugging protocol itself:
 
 ```bash

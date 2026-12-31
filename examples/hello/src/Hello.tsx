@@ -1,4 +1,5 @@
-import { createSignal, onSettled } from "solid-js";
+import { createSignal, onSettled, Show } from "solid-js";
+import type { More } from "./More";
 
 /** The props the host passes. `onReady` tells the host (and hot-update) that the mini app works. */
 export interface HelloProps {
@@ -14,6 +15,13 @@ const BROKEN = import.meta.env.VITE_HELLO_BROKEN === "1";
 /** The mini app's screen: a greeting and a counter, so you can see it is live. */
 export function Hello(props: HelloProps) {
   const [count, setCount] = createSignal(0);
+  const [more, setMore] = createSignal<{ View?: typeof More; error?: string }>({});
+  // A file of its own in most builds. When it does not load, the screen goes on, and the next press asks again.
+  const loadMore = () =>
+    import("./More").then(
+      (m) => setMore({ View: m.More }),
+      (error) => setMore({ error: String(error && error.message) }),
+    );
   onSettled(() => {
     if (!BROKEN && props.onReady) props.onReady();
   });
@@ -25,6 +33,15 @@ export function Hello(props: HelloProps) {
         mf-manifest.json.
       </p>
       <button onClick={() => setCount((c) => c + 1)}>Pressed {count()} times</button>
+      <button class="load-more" onClick={loadMore}>
+        More
+      </button>
+      <Show when={more().View} keyed>
+        {(View) => <View version={VERSION} />}
+      </Show>
+      <Show when={more().error}>
+        <p class="more-error">More did not load: {more().error}</p>
+      </Show>
     </section>
   );
 }

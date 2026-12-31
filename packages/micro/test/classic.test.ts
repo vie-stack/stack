@@ -66,10 +66,12 @@ const read = (path: string) => readFileSync(join(root, path), "utf8");
 /** A page of an engine with no import(), whose scripts are run by hand. */
 function fakePage(src: string) {
   const el = () => ({ relList: undefined, style: {}, setAttribute() {}, appendChild() {} });
+  const added: unknown[] = [];
   const document = {
+    added,
     currentScript: { src },
     baseURI: src,
-    head: el(),
+    head: { ...el(), appendChild: (tag: unknown) => void added.push(tag) },
     createElement: el,
     querySelectorAll: () => [],
     querySelector: () => null,
@@ -123,6 +125,8 @@ describe("the classic output", () => {
     const target = { text: "" };
     await entry.mount(target);
     expect(target.text).toBe("lazy");
+    // No preload of a chunk that is no file any more.
+    expect(window.document.added).toEqual([]);
   });
 
   it("a host is one script tag with no module, runs, and refuses import() of anything else", async () => {

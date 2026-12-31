@@ -20,6 +20,7 @@ docs is https://vie-stack.github.io/micro/.
 | `packages/micro/src/solid.ts`        | `./solid`: `MiniApp`.                                                                                                 |
 | `packages/micro/src/vite.ts`         | `./vite`: `microFederation`, `sharedSingletons`, `DEFAULT_SINGLETONS`, `TV_SINGLETONS`, `TV_TARGET`.                  |
 | `packages/micro/src/node/classic.ts` | The plain scripts of `preset: "webos4"`: `writeClassic`, `toClassic`.                                                 |
+| `packages/micro/src/node/split.ts`   | `split` of the plain scripts: the libraries' group, `splitRemote`, the loader.                                        |
 | `packages/micro/src/polyfills.ts`    | `./polyfills`: `LEGACY_POLYFILLS` and `WEBOS4_POLYFILLS` (strings), loaded by the TV presets with `import()` when on. |
 | `packages/micro/test/`               | Tests; `fake-remote.ts` serves fake mini apps to a real federation instance.                                          |
 | `examples/host`, `examples/hello`    | The shell host and the hello mini app.                                                                                |
@@ -75,6 +76,16 @@ Rules when changing it:
   chunks the module names in a string, as the plugin's bootstrap does, and rejects for the rest). Tests:
   `test/classic.test.ts` (real builds, run on node:vm) and `pnpm webos4:check`. The federation plugin does nothing
   under Vitest without `MFE_VITE_NO_TEST_ENV_CHECK=true`.
+- `split` (`src/node/split.ts`): Vite writes the chunks with no hash in their names, the libraries in `libs` and
+  `libs-lazy` (`librariesGroup`, which reads the module graph at `buildEnd`; it leaves out what only a shared package's
+  `__prebuild__` fallback uses). `splitRemote` turns each into one CommonJS script with a second build
+  (`preserveModules`), wrapped as `document.currentScript.__jsStackChunk(function (...) {...})`, and names it by the hash of
+  its text. Chunks name each other without a hash; only `__jsStackChunks` in `remoteEntry.js` maps a name to a file:
+  keep it so, and keep build paths out of the text, or an update downloads the libraries again. The loader is ES5
+  text in that file, so a change to it needs no new host. hot-update's CLI reads these names (`chunkErrors` in its
+  `src/node/links.ts`): change both. Tests: `test/split.test.ts` (a page where eval is off).
+- The federation plugin sets `build.modulePreload` before ours: `microFederation` always replaces it with `classic`,
+  or a build adds preload links to chunks that are gone.
 - `generateBundle` lowers the plain `.js` assets the federation plugin emits (the host's
   `mf-entry-bootstrap`) to the resolved `build.target`, which Vite does not.
 - The polyfills (`src/polyfills.ts`) go first in `index.html` (`transformIndexHtml`,
