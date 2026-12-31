@@ -56,6 +56,10 @@ Rules when changing it:
   (the `.invalid` base) and the CLI should say so.
 - The manifest's payload is signed as a string: never verify a re-serialized object. A field the
   client acts on goes in the payload; a change to its meaning changes `MANIFEST_FORMAT`.
+- The built-in version is the floor: `isBuiltinNewer` drops stored versions that are not newer (`decideLaunch`),
+  and `runCheck` takes a channel's version that is not newer as the built-in one. `open` wraps the container of a
+  stored version: whatever throws in it while it loads goes to `fallBack`, which marks it bad and runs the
+  built-in one behind the same container.
 - `decideLaunch` stays pure (tests in `test/select.test.ts`); state changes outside it go through
   `save()` (serialized writes).
 - Errors are `HotUpdateError` with a code from `HotUpdateErrorCode`; a new code goes into the

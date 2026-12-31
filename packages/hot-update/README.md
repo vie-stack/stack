@@ -339,7 +339,7 @@ On the docs site: https://vie-stack.github.io/hot-update/statuses
 | `DOWNLOAD_FAILED` | The manifest or a file did not load (offline, HTTP error, CORS).                                                                                                                                                 |
 | `NO_CRYPTO`       | No `crypto.subtle` and no `crypto` option. Updates are off; the built-in copy runs, its signature not checked.                                                                                                   |
 | `STORE_FAILED`    | IndexedDB failed (missing, full, broken). Updates are off; the built-in copy runs. In `./app-indexeddb`: a bundle could not be kept (over 4 MB in localStorage, or no room).                                     |
-| `LOAD_FAILED`     | A stored version could not be made into modules (a file missing from the store). It is marked bad; the built-in copy runs in the same launch.                                                                    |
+| `LOAD_FAILED`     | A stored version could not be made into modules (a file missing from the store), or its code threw while it loaded. It is marked bad; the built-in copy runs in the same launch.                                 |
 | `UNVERIFIED_LOAD` | The federation runtime asked for a file of the release by URL (a script or a link) instead of from its verified bytes.                                                                                           |
 
 When the mini app itself fails to load, the host's usual `MicroError` handling applies
@@ -351,18 +351,25 @@ On the docs site: https://vie-stack.github.io/hot-update/launch
 
 At each launch, before the mini app loads (`decideLaunch`, exported and pure):
 
-1. **Kill switch on** (seen in the last manifest): the built-in version.
-2. **A pending version** (downloaded in an earlier launch) becomes the active one, with 0 failed
+1. **A stored version that is not newer than the built-in one is dropped**, with its files: a store
+   update brought the newer copy. It needs no network. Versions are compared as numbers (`3` over
+   `2.1.0`, a pre-release under its release); two that are not numbers (a commit's hash) have no
+   order, so only the same one is dropped.
+2. **Kill switch on** (seen in the last manifest): the built-in version.
+3. **A pending version** (downloaded in an earlier launch) becomes the active one, with 0 failed
    starts.
-3. **The active version failed**: it missed its `readyTimeout` in the last launch, or was launched
+4. **The active version failed**: it missed its `readyTimeout` in the last launch, or was launched
    `maxFailedStarts` times (2) in a row without `markReady()` (the app crashed, hung or was
    closed before it worked). It is marked bad, and the last good version runs if it is still
    stored, else the built-in one.
-4. The launch of a stored version is counted until `markReady()`.
+5. The launch of a stored version is counted until `markReady()`.
 
 At load, the stored version's manifest signature and every file's SHA-256 are checked again; if
 that fails (a corrupted store), the version is marked bad and the built-in copy runs in the same
-launch.
+launch. The same when its code throws while it loads: when the remote entry runs, in its `init()`, or
+when the `./entry` module does. `launch()` then gives the built-in version with `rolledBack.reason:
+"load-failed"` (what `start()` gave is from before), and no reload is needed. A version that loads and
+fails later (it never shows its first screen) is what `markReady()` is for.
 
 A version marked bad is never activated or downloaded again on that device. Publish a fixed
 build under a new version.
@@ -382,7 +389,8 @@ Each channel is one signed file, `<url><channel>.json`. Its payload is the relea
 
 A device follows one channel (`channel` option): let your app pick it (a settings screen, a
 list of beta device ids). Pointing a channel at the built-in version's number sends devices back to
-the built-in copy without the kill switch.
+the built-in copy without the kill switch. So does an older version than the built-in one: a device never
+goes below the version in its store package.
 
 ## Compat: what needs a store update
 

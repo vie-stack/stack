@@ -72,9 +72,10 @@ export function fakeDist(dir: string, version: string, options: { solid?: string
 
 /**
  * The same mini app as one plain script, as `microFederation({ preset: "webos4" })` leaves it: it sets the
- * global `hello`, and names its style sheet from its own address.
+ * global `hello`, and names its style sheet from its own address. `fault`: where it throws (`run`, `init`, `get`,
+ * `module`).
  */
-export function fakeScriptDist(dir: string, version: string) {
+export function fakeScriptDist(dir: string, version: string, o: { solid?: string; fault?: string } = {}) {
   fakeDist(dir, version);
   const manifest = JSON.parse(readFileSync(join(dir, "mf-manifest.json"), "utf8"));
   manifest.metaData.remoteEntry.type = "global";
@@ -82,8 +83,11 @@ export function fakeScriptDist(dir: string, version: string) {
     "mf-manifest.json": JSON.stringify(manifest),
     "remoteEntry.js": [
       `self["hello"]=(function(__jsStackMeta){`,
+      `function fault(at) { if (at === ${JSON.stringify(o.fault || "")}) throw new Error("fault: " + at); }`,
+      `fault("run");`,
       `var css = new URL("./assets/style.css",__jsStackMeta.url).href;`,
-      `return { init: function () {}, get: function () { return Promise.resolve(function () {`,
+      `return { init: function () { fault("init"); }, get: function () { fault("get"); return Promise.resolve(function () {`,
+      `  fault("module");`,
       `  return { default: { meta: { name: "hello", version: ${JSON.stringify(version)}, title: css }, mount: function () {} } }; }); } };`,
       `})({url:document.currentScript&&document.currentScript.src||location.href});`,
     ].join("\n"),
@@ -104,6 +108,7 @@ export function testKey(keyId = "test") {
 export function releaseSetup(
   key = testKey(),
   dist: (dir: string, version: string, o?: { solid?: string }) => void = fakeDist,
+  builtin = "1.0.0",
 ) {
   const root = tempDir();
   const builtinDir = join(root, "app/builtin/hello");
@@ -114,8 +119,13 @@ export function releaseSetup(
   const built: Record<string, true> = {};
   const sign = { privateKey: key.privateKey, keyId: key.keyId };
 
-  dist(join(src, "1.0.0"), "1.0.0");
-  buildRelease({ dir: join(src, "1.0.0"), out: builtinDir, version: "1.0.0", channel: "builtin", ...sign });
+  /** Puts `version` in the "store package", as a store update does. */
+  function pack(version: string) {
+    rmSync(builtinDir, { recursive: true, force: true });
+    dist(join(src, "builtin-" + version), version);
+    buildRelease({ dir: join(src, "builtin-" + version), out: builtinDir, version, channel: "builtin", ...sign });
+  }
+  pack(builtin);
 
   const setup = {
     key,
@@ -123,6 +133,7 @@ export function releaseSetup(
     cdnUrl: "https://cdn.test/hello/",
     cdnDir,
     reads,
+    pack,
     /** Builds `version` into the CDN folder (once) and publishes it on `channel`. */
     publish(
       version: string,
@@ -200,9 +211,9 @@ export function fakeModules() {
 }
 
 /** Waits until `ok()` holds (polling), for background work. */
-export async function until(ok: () => boolean, ms = 3000) {
+export async function until(ok: () => boolean | Promise<boolean>, ms = 3000) {
   const end = Date.now() + ms;
-  while (!ok()) {
+  while (!(await ok())) {
     if (Date.now() > end) throw new Error("timed out");
     await new Promise((r) => setTimeout(r, 5));
   }

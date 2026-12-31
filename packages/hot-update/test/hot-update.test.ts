@@ -92,6 +92,42 @@ describe("createHotUpdate", () => {
     expect(files).toBe(3);
   });
 
+  it("a store update with a newer built-in version, or the same: it runs, offline too, and the kept one goes", async () => {
+    for (const packed of ["3.0.0", "2.0.0", "2.0.0.1"]) {
+      const setup = releaseSetup();
+      const tv = fakeTv();
+      setup.publish("2.0.0");
+      await launch(setup, tv).updates.check();
+      const kept = launch(setup, tv);
+      expect(await kept.version()).toBe("2.0.0");
+      await kept.updates.markReady();
+
+      setup.setOffline(true);
+      setup.pack(packed);
+      const after = launch(setup, tv);
+      expect(await after.updates.start()).toEqual({ version: packed, source: "builtin" });
+      expect(await after.version()).toBe(packed);
+      expect(await after.updates.check()).toMatchObject({ state: "error" });
+      await until(async () => !(await tv.store().releases()).length && !(await tv.store().files()).length);
+
+      // The channel still names the old version: it is not taken again.
+      setup.setOffline(false);
+      expect(await after.updates.check()).toEqual({ state: "up-to-date", version: packed });
+      expect(await tv.store().releases()).toEqual([]);
+      setup.publish("4.0.0");
+      expect(await after.updates.check()).toEqual({ state: "ready", version: "4.0.0" });
+    }
+  });
+
+  it("a store update with an older built-in version leaves the kept one", async () => {
+    const setup = releaseSetup();
+    const tv = fakeTv();
+    setup.publish("2.0.0");
+    await launch(setup, tv).updates.check();
+    setup.pack("1.9.0");
+    expect(await launch(setup, tv).version()).toBe("2.0.0");
+  });
+
   it("loads every file of the version from verified bytes: the entry's imports lead to other blobs", async () => {
     const setup = releaseSetup();
     const tv = fakeTv();
