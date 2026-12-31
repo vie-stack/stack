@@ -44,13 +44,13 @@ Each optional part is its own subpath, so an app pays only for what it imports:
 
 | Import                               | For                                               | Size (min+gzip)                                   |
 | ------------------------------------ | ------------------------------------------------- | ------------------------------------------------- |
-| `@js-stack/hot-update`               | the shell (host)                                  | about 7.1 KB on top of the `@js-stack/micro` host |
+| `@js-stack/hot-update`               | the shell (host)                                  | about 7.2 KB on top of the `@js-stack/micro` host |
 | `@js-stack/hot-update/js-crypto`     | engines or pages without `crypto.subtle`          | about 2.1 KB more                                 |
 | `@js-stack/hot-update/script`        | mini apps built as plain scripts (webOS 4)        | about 0.3 KB more                                 |
 | `@js-stack/hot-update/cached-script` | the same, their compiled code kept by the engine  | about 1 KB more                                   |
 | `@js-stack/hot-update/builtin`       | going back to the built-in version                | about 0.1 KB more                                 |
 | `@js-stack/hot-update/local-storage` | mini apps where IndexedDB has no room (webOS 4)   | about 1.9 KB more                                 |
-| `@js-stack/hot-update/tauri`         | a desktop or phone app's whole web bundle         | about 4.3 KB, alone (no micro host)               |
+| `@js-stack/hot-update/tauri`         | a desktop or phone app's whole web bundle         | about 4.5 KB, alone (no micro host)               |
 | `@js-stack/hot-update/app-indexeddb` | IndexedDB when the app data folder cannot be used | about 5.6 KB more                                 |
 | `@js-stack/hot-update/node`          | release scripts and the `hot-update` CLI (Node)   | not shipped to the browser                        |
 
@@ -243,7 +243,7 @@ in place of 1456 ms: the rest of a launch does not change, so measure yours.
 | Option      | Default    | What it does                                                                        |
 | ----------- | ---------- | ----------------------------------------------------------------------------------- |
 | `url`       | (required) | The release folder on the CDN: the `url` of `createHotUpdate`.                      |
-| `timeout`   | `1500`     | Milliseconds the script has to come from the HTTP cache; then the stored copy runs. |
+| `timeout`   | `500`      | Milliseconds the script has to come from the HTTP cache; then the stored copy runs. |
 | `warmAfter` | `10000`    | Milliseconds after a stored copy ran at which its file is put in the HTTP cache.    |
 
 ### A release
@@ -275,26 +275,26 @@ pnpm exec hot-update build --dir dist --out public/builtin/news --version 1.4.0 
 
 ## `createHotUpdate(options)`
 
-| Option            | Type                                  | What it does                                                                                                                                                                 |
-| ----------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app`             | `string`                              | The mini app's federation name, as registered in the host. Required.                                                                                                         |
-| `url`             | `string`                              | Its release folder on the CDN: `<url><channel>.json` and `<url>files/…`. Required.                                                                                           |
-| `builtin`         | `string`                              | Its built-in release folder in the store package (relative to the page or absolute): `<builtin>builtin.json` and `<builtin>files/…`. Required.                               |
-| `publicKeys`      | `Record<string, PublicKeyJwk>`        | The keys releases may be signed with, by key id. Two during a [key rotation](#keys). Required.                                                                               |
-| `shellVersion`    | `string`                              | This store package's version, compared with a release's `minShell` (semver). Required.                                                                                       |
-| `channel`         | `string`                              | The channel to follow. Default `"production"`.                                                                                                                               |
-| `shared`          | record or `() => record`              | The shell's shared dependencies (`() => host.shared()`), for the compat check. Default: none (only `minShell` is checked).                                                   |
-| `deviceId`        | `string` or `() => string \| Promise` | The id staged rollouts hash. Default: a random id made once and stored.                                                                                                      |
-| `readyTimeout`    | `number`                              | Milliseconds a stored version has to call `markReady()`; if it does not, the next launch rolls back. Default `30000`; `0` turns the timer off.                               |
-| `maxFailedStarts` | `number`                              | Launches in a row without `markReady()` after which a stored version is rolled back. Default `2`.                                                                            |
-| `checkOnStart`    | `boolean \| number`                   | Check for an update right after `start()` (`true`), that many milliseconds after it, or only when you call `check()` (`false`). Default `true`.                              |
-| `crypto`          | `HotCrypto`                           | SHA-256 and signature checks. Default `webCrypto()` (the engine's `crypto.subtle`); `jsCrypto` from `@js-stack/hot-update/js-crypto` without it.                             |
-| `store`           | `HotStore`                            | Where versions are kept. Default `indexedDbStore()` (database `js-stack-hot-update`); `localStorageFallback()` of `@js-stack/hot-update/local-storage` where it has no room. |
-| `read`            | `(url) => Promise<Uint8Array>`        | Reads a URL. Default `readUrl`: `fetch` (`cache: "no-store"`), or `XMLHttpRequest` for `file:` URLs (packaged apps).                                                         |
-| `verifyOnLaunch`  | `boolean`                             | Hash every stored file again at each launch before it runs (catches a corrupted store). Default `true`.                                                                      |
-| `reload`          | `() => void`                          | How `applyNow()` restarts the app. Default `location.reload()`.                                                                                                              |
-| `onStatus`        | `(status: HotUpdateStatus) => void`   | Called at every status change.                                                                                                                                               |
-| `moduleEnv`       | `ModuleEnv`                           | How a release runs from verified bytes. Default `blob:` URLs and `import()`; `scriptRemotes()` of `@js-stack/hot-update/script` for plain scripts.                           |
+| Option            | Type                                   | What it does                                                                                                                                                                                                              |
+| ----------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app`             | `string`                               | The mini app's federation name, as registered in the host. Required.                                                                                                                                                      |
+| `url`             | `string`                               | Its release folder on the CDN: `<url><channel>.json` and `<url>files/…`. Required.                                                                                                                                        |
+| `builtin`         | `string`                               | Its built-in release folder in the store package (relative to the page or absolute): `<builtin>builtin.json` and `<builtin>files/…`. Required.                                                                            |
+| `publicKeys`      | `Record<string, PublicKeyJwk>`         | The keys releases may be signed with, by key id. Two during a [key rotation](#keys). Required.                                                                                                                            |
+| `shellVersion`    | `string`                               | This store package's version, compared with a release's `minShell` (semver). Required.                                                                                                                                    |
+| `channel`         | `string`                               | The channel to follow. Default `"production"`.                                                                                                                                                                            |
+| `shared`          | record or `() => record`               | The shell's shared dependencies (`() => host.shared()`), for the compat check. Default: none (only `minShell` is checked).                                                                                                |
+| `deviceId`        | `string` or `() => string \| Promise`  | The id staged rollouts hash. Default: a random id made once and stored.                                                                                                                                                   |
+| `readyTimeout`    | `number`                               | Milliseconds a stored version has to call `markReady()`; if it does not, the next launch rolls back. Default `30000`; `0` turns the timer off.                                                                            |
+| `maxFailedStarts` | `number`                               | Launches in a row without `markReady()` after which a stored version is rolled back. Default `2`.                                                                                                                         |
+| `checkOnStart`    | `boolean \| number`                    | Check for an update right after `start()` (`true`), that many milliseconds after it, or only when you call `check()` (`false`). Default `true`.                                                                           |
+| `crypto`          | `HotCrypto`                            | SHA-256 and signature checks. Default `webCrypto()` (the engine's `crypto.subtle`); `jsCrypto` from `@js-stack/hot-update/js-crypto` without it.                                                                          |
+| `store`           | `HotStore`                             | Where versions are kept. Default `indexedDbStore()` (database `js-stack-hot-update`); `localStorageFallback()` of `@js-stack/hot-update/local-storage` where it has no room.                                              |
+| `read`            | `(url, fresh?) => Promise<Uint8Array>` | Reads a URL. Default `readUrl`: `fetch` (`cache: "no-store"`), or `XMLHttpRequest` for `file:` URLs (packaged apps). With `fresh` no cache may answer: `readUrl` adds a query to the URL. One of your own must do so too. |
+| `verifyOnLaunch`  | `boolean`                              | Hash every stored file again at each launch before it runs (catches a corrupted store). Default `true`.                                                                                                                   |
+| `reload`          | `() => void`                           | How `applyNow()` restarts the app. Default `location.reload()`.                                                                                                                                                           |
+| `onStatus`        | `(status: HotUpdateStatus) => void`    | Called at every status change.                                                                                                                                                                                            |
+| `moduleEnv`       | `ModuleEnv`                            | How a release runs from verified bytes. Default `blob:` URLs and `import()`; `scriptRemotes()` of `@js-stack/hot-update/script` for plain scripts.                                                                        |
 
 ### The `HotUpdate` object
 
@@ -490,6 +490,14 @@ An `import()` with a computed specifier is left as it is (the federation runtime
 other remotes); it cannot reach a file of the release unverified, for the reason in step 4. The CLI
 lists them as warnings.
 
+### A damaged answer in a cache
+
+A CDN may once answer a file with damaged bytes and let it be kept for a year. A file that is refused, or does
+not come, is therefore asked for once more with a query on its URL (`?fresh=<random>`), which no cache has seen.
+A good file is asked for once, by its own URL. Chromium before 64 has no `cache` option for `fetch`, so there the
+channel is asked for with such a query at every check: an old copy cannot hide a new version. The CDN must
+answer a URL with a query it does not know as it answers the URL without it.
+
 ## Signatures and hashes
 
 On the docs site: https://vie-stack.github.io/hot-update/signatures
@@ -655,7 +663,7 @@ native side must serve it before any script runs.
 | `app`          | the native identifier | The app id the bundles are signed for; pass `tvs`'s `hotUpdate.app` (else its `id`) when they differ.  |
 | `deviceId`     | random, kept          | The id for staged rollouts.                                                                            |
 | `crypto`       | `crypto.subtle`       | The crypto to verify with.                                                                             |
-| `read`         | `fetch`, `no-cache`   | Reads a URL's bytes.                                                                                   |
+| `read`         | `fetch`, `no-cache`   | Reads a URL's bytes: `(url, fresh?)`, where with `fresh` no cache may answer.                          |
 | `native`       | Tauri's IPC           | The store: the native side, or `appIndexedDb()` (below) for IndexedDB when it fails; tests pass fakes. |
 | `onStatus`     | none                  | Called with every status change.                                                                       |
 
