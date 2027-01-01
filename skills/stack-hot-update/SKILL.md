@@ -1,6 +1,6 @@
 ---
 name: stack-hot-update
-description: Work on @js-stack/hot-update - createHotUpdate (launch choice, pending versions, rollback after a ready timeout or failed starts, markReady, applyNow), the signed channel manifest (ECDSA P-256, seq, rollout, kill switch, minShell and shared compat), loading every file of a release from verified bytes as blob: modules (the links the CLI records), the IndexedDB store, WebCrypto and the JavaScript crypto fallback, the hot-update CLI (keygen, build, build-app, publish, verify, csp, public-key) and keys, whole-bundle updates of desktop and phone apps (./tauri and the tauri-plugin-hot-update crate), the example releases and CDN, and the Tizen/webOS/Android templates. Use when changing packages/hot-update, examples/host/scripts, or when an update, a rollback or a release build misbehaves.
+description: Work on @js-stack/hot-update - createHotUpdate (launch choice, pending versions, an update during the start with ./at-start, rollback after a ready timeout or failed starts, markReady, applyNow), the signed channel manifest (ECDSA P-256, seq, rollout, kill switch, minShell and shared compat), loading every file of a release from verified bytes as blob: modules (the links the CLI records), the IndexedDB store, WebCrypto and the JavaScript crypto fallback, the hot-update CLI (keygen, build, build-app, publish, verify, csp, public-key) and keys, whole-bundle updates of desktop and phone apps (./tauri and the tauri-plugin-hot-update crate), the example releases and CDN, and the Tizen/webOS/Android templates. Use when changing packages/hot-update, examples/host/scripts, or when an update, a rollback or a release build misbehaves.
 ---
 
 # @js-stack/hot-update
@@ -21,11 +21,12 @@ CLI, the release format or a limit updates its pages too (the `stack-docs` skill
 | `packages/hot-update/src/app-manifest.ts`  | `verifyAppManifest`: the app bundle's shape (`kind`, version, paths).                                                                                               |
 | `packages/hot-update/src/loader.ts`        | `rewrite`, `loadOrder`, `createModules`: `blob:` URLs from verified bytes; the run-time registry.                                                                   |
 | `packages/hot-update/src/store.ts`         | `indexedDbStore`: `state`, `releases`, `files` (by SHA-256).                                                                                                        |
+| `packages/hot-update/src/at-start.ts`      | `./at-start`: `createHotUpdateAtStart`, an update taken during the start, with a time limit.                                                                        |
 | `packages/hot-update/src/script.ts`        | `./script`: `scriptRemotes`, the `ModuleEnv` that runs a plain script remote by a script tag.                                                                       |
 | `packages/hot-update/src/local-storage.ts` | `./local-storage`: `localStorageFallback`, the store that moves to localStorage.                                                                                    |
 | `packages/hot-update/src/disk.ts`          | What `./local-storage` and `./app-indexeddb` share: `timedIdb`, `textArea`, `pack`/`unpack`, `LOCAL_LIMIT`.                                                         |
 | `packages/hot-update/src/crypto.ts`        | `HotCrypto`, `webCrypto`, base64url and hex helpers.                                                                                                                |
-| `packages/hot-update/src/js-crypto.ts`     | `./js-crypto`: SHA-256 and P-256 verification with `BigInt` (made at the first check, never at import).                                                             |
+| `packages/hot-update/src/js-crypto.ts`     | `./js-crypto`: SHA-256 and P-256 verification in plain numbers (24-bit limbs, Montgomery), no `BigInt`.                                                             |
 | `packages/hot-update/src/node/links.ts`    | `findLinks`: acorn parse of JS, `url()` of CSS, specifier resolution.                                                                                               |
 | `packages/hot-update/src/node/release.ts`  | `buildRelease`, `publishChannel`, `signPayload`, keys, `contentSecurityPolicy`.                                                                                     |
 | `packages/hot-update/src/node/cli.ts`      | `main`: the CLI commands; `bin/hot-update.js` calls it.                                                                                                             |
@@ -70,10 +71,19 @@ Rules when changing it:
 - Errors are `HotUpdateError` with a code from `HotUpdateErrorCode`; a new code goes into the
   README's table and the docs page of statuses and errors (`docs/{en,vi}/hot-update/statuses.md`
   in `vie-stack/vie-stack.github.io`; see the `stack-docs` skill).
-- Browser code runs on Chromium 68: no built-in newer than it; `BigInt` only in `js-crypto`,
-  inside `constants()`: a module-level `BigInt(...)` stops an older engine at the import. Without it
-  `verify` throws `NO_CRYPTO` (never `true`, nor `false`: that would read as a bad signature), and
-  `loadBuiltin` still runs the built-in copy (`test/no-bigint.test.ts`).
+- Browser code runs on Chromium 68: no built-in newer than it. `js-crypto` runs on Chrome 53 too: no `BigInt`
+  (`test/no-bigint.test.ts`); a change to its arithmetic is tested against Node's signatures and the curve's special
+  cases (`test/crypto.test.ts`). Without any crypto `verify` throws `NO_CRYPTO`, and `loadBuiltin` still runs the
+  built-in copy.
+
+## An update during the start (`./at-start`)
+
+`createHotUpdateAtStart` calls `createHotUpdate` up to twice in a page. The first launch chooses and checks. When its
+status becomes `ready` (or `killed` with a stored version running) before a limit, a second launch on the same
+store applies it, and the plugin sends every hook to it: the first never made a module. Otherwise the first one stays,
+and its check goes on. It sees the store through a `Proxy`: while it waits, `setState` leaves this start out of
+`failedStarts` (no mini app code runs), and once replaced its writes are dropped (its ready timer). The root entry holds
+nothing of this but types: keep it so. Tests: `test/at-start.test.ts`, and `?atstart` in `pnpm webos4:check`.
 
 ## Plain script mini apps (webOS 4)
 
@@ -175,7 +185,7 @@ unit tests (`cargo test` in `packages/hot-update/tauri`, about 1 GB of output: p
 
 ```bash
 pnpm build && pnpm example:check                 # checks 6 to 14 are hot-update
-pnpm dev                                         # http://localhost:5180 (?channel=beta|next|kill, ?readyTimeout, ?jscrypto, ?direct)
+pnpm dev                                         # http://localhost:5180 (?channel=beta|next|kill, ?readyTimeout, ?jscrypto, ?atstart, ?direct)
 pnpm --filter example-host release               # publish the example releases again
 ```
 

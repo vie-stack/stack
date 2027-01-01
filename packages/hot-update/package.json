@@ -28,6 +28,10 @@
       "types": "./dist/js-crypto.d.ts",
       "import": "./dist/js-crypto.js"
     },
+    "./at-start": {
+      "types": "./dist/at-start.d.ts",
+      "import": "./dist/at-start.js"
+    },
     "./builtin": {
       "types": "./dist/builtin.d.ts",
       "import": "./dist/builtin.js"

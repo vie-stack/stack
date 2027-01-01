@@ -1,6 +1,7 @@
 // @js-stack/hot-update: updates of a TV app's mini apps without a store release, as a plugin of the
 // @js-stack/micro host. Optional parts are subpaths: `@js-stack/hot-update/js-crypto` (SHA-256 and
-// ECDSA P-256 in JavaScript, for engines without crypto.subtle), `@js-stack/hot-update/script` (mini
+// ECDSA P-256 in JavaScript, for engines without crypto.subtle), `@js-stack/hot-update/at-start` (an
+// update taken during the start, with a time limit), `@js-stack/hot-update/script` (mini
 // apps built as plain scripts, for engines without import()), `@js-stack/hot-update/cached-script` (the
 // same, their compiled code kept by the engine), `@js-stack/hot-update/builtin` (`goBackToBuiltin`: back
 // to the built-in version), `@js-stack/hot-update/local-storage` (a

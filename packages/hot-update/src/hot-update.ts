@@ -90,6 +90,12 @@ export interface Launch {
   rolledBack?: { from: string; to: string | null; reason: RollbackReason };
   /** Set when a downloaded version became active at this launch. */
   applied?: string;
+  /**
+   * How the check during the start ended (`createHotUpdateAtStart` of `@js-stack/hot-update/at-start` only).
+   * `"applied"`: what it found runs in this launch; `"no-update"`: there was nothing to take; `"late"`: a
+   * time limit passed, and an update still on its way runs at the next launch; `"failed"`: the check failed.
+   */
+  atStart?: "applied" | "no-update" | "late" | "failed";
 }
 
 /**
@@ -98,7 +104,8 @@ export interface Launch {
  * - `idle`: no check yet. `checking`: fetching the manifest. `downloading`: fetching files
  *   (`done` of `total` bytes).
  * - `up-to-date`: the channel's version runs already. `ready`: a new version is stored and runs at
- *   the next launch (or at `applyNow()`).
+ *   the next launch (or at `applyNow()`). `applying`: it is stored and runs in this launch
+ *   (`@js-stack/hot-update/at-start` only).
  * - `needs-store-update`: the channel's version needs a newer shell or newer shared dependencies;
  *   the current version stays.
  * - `not-in-rollout`: the device is outside the release's rollout percent.
@@ -114,6 +121,7 @@ export type HotUpdateStatus =
   | { state: "downloading"; version: string; done: number; total: number }
   | { state: "up-to-date"; version: string }
   | { state: "ready"; version: string }
+  | { state: "applying"; version: string }
   | { state: "needs-store-update"; version: string; reason: StoreUpdateReason }
   | { state: "not-in-rollout"; version: string }
   | { state: "rejected"; version: string }
