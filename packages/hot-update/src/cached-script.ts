@@ -9,7 +9,8 @@
 // those bytes or none. The stored copy, checked as ever, is what runs in every other case.
 import { readUrl, type HotUpdateOptions } from "./hot-update";
 import { runScript, scriptRemotes, type Container } from "./script";
-import { filesFolder, storedName } from "./signed";
+import { storedName } from "./manifest";
+import { filesFolder } from "./signed";
 
 /** Options of {@link cachedScripts}. */
 export interface CachedScriptsOptions {
@@ -79,7 +80,8 @@ export function cachedScripts(options: CachedScriptsOptions): Required<Pick<HotU
     }
   }
 
-  async function read(url: string, fresh?: boolean): Promise<Uint8Array> {
+  const read = (url: string, fresh?: boolean) => get(url, fresh);
+  async function get(url: string, fresh?: boolean, sha256?: string): Promise<Uint8Array> {
     const { href } = new URL(url, location.href);
     if (href.indexOf(files) !== 0 || !/^http.*\.js$/.test(href)) return readUrl(url, fresh);
     const name = href.slice(files.length);
@@ -89,10 +91,11 @@ export function cachedScripts(options: CachedScriptsOptions): Required<Pick<HotU
       return readUrl(url, true);
     }
     // "reload" asks the server, and puts what it gives in the HTTP cache (Chromium before 64 has no such option,
-    // and does both by itself for a file it does not have). The name is the hash: other bytes are refused, so
-    // that they are not taken for the script.
-    const integrity = "sha256-" + base64(name.replace(/\..*/, ""));
-    const response = await fetch(url, { cache: "reload", integrity });
+    // and does both by itself for a file it does not have). Where the hash is known (it is the name, or a launch
+    // asks) other bytes are refused, so that they are not taken for the script. Else the check of a download
+    // refuses them, and asks again with `fresh`.
+    const hash = sha256 || (/^[0-9a-f]{64}\./.test(name) ? name.slice(0, 64) : "");
+    const response = await fetch(url, { cache: "reload", ...(hash ? { integrity: "sha256-" + base64(hash) } : {}) });
     if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
     const data = new Uint8Array(await response.arrayBuffer());
     const control = response.headers.get("cache-control") || "";
@@ -133,7 +136,8 @@ export function cachedScripts(options: CachedScriptsOptions): Required<Pick<HotU
             note(name);
           }
         }
-        if (known(name) === undefined) setTimeout(() => read(files + name).catch(() => undefined), warmAfter);
+        if (known(name) === undefined)
+          setTimeout(() => get(files + name, false, entry.sha256).catch(() => undefined), warmAfter);
         return env.importModule(url, release, resolve);
       },
     },

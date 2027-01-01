@@ -3,8 +3,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, 
 import { join, relative, sep } from "node:path";
 import type { RemoteShared } from "@js-stack/micro";
 import { loadOrder } from "../loader";
-import { storedName } from "../manifest";
-import { filesFolder } from "../signed";
+import { checkRelease, storedName } from "../manifest";
+import { filesFolder, hashName } from "../signed";
 import {
   APP_MANIFEST_FORMAT,
   MANIFEST_FORMAT,
@@ -17,7 +17,7 @@ import {
   type ReleaseFile,
   type SignedManifest,
 } from "../types";
-import { SCRIPT_META, findLinks } from "./links";
+import { SCRIPT_META, chunkErrors, findLinks } from "./links";
 
 /** Files of a built mini app that are not part of a release: its own page, build stats, source maps. */
 export const SKIPPED = [/^index\.html$/, /^mf-stats\.json$/, /^\.vite\//, /\.map$/, /(^|\/)\./];
@@ -64,6 +64,14 @@ export interface BuildReleaseOptions {
   out: string;
   /** The name of the folder in `out` the files go to: the `filesDir` of `createHotUpdate`. Default `"files"`. */
   filesDir?: string;
+  /**
+   * Name the files in that folder as the build did (`hls-3aY0_cgp.js`), in place of by their SHA-256. A file whose
+   * name has no hash of its content gets a short one (`remoteEntry-1f0c2a9b.js`). An installed app of a version of
+   * this package without such names cannot download the release. Default `false`.
+   */
+  readableNames?: boolean;
+  /** Put the signed channel manifest in that folder too (see {@link publishChannel}). Default `false`. */
+  channelInFiles?: boolean;
   /** The release's version. */
   version: string;
   /** The mini app's name. Default: `name` of its `mf-manifest.json` (they must match when both are given). */
@@ -96,14 +104,16 @@ export interface BuiltRelease {
 /**
  * Builds a release from a built mini app: hashes every file, finds the links of its JavaScript
  * and CSS, checks that it can be loaded from verified files (an ES module remote with no static import
- * cycle and no import outside the release, or a remote that is one plain script), and writes the
- * release folder:
+ * cycle and no import outside the release, or a remote of plain scripts: one, or those of the `split` option of
+ * `@js-stack/micro/vite`), and writes the release folder:
  *
  * ```text
  * <out>/files/<sha256>.<ext>     every file, by content (upload once, cache forever; `filesDir` names the folder)
  * <out>/versions/<version>.json  the release (unsigned; `publishChannel` signs it for a channel)
  * <out>/<channel>.json           the signed channel manifest, when `channel` is given
  * ```
+ *
+ * With `readableNames` the files keep the names the build gave them.
  *
  * Throws with every problem found when the release is not safe to load.
  */
@@ -148,6 +158,8 @@ export function buildRelease(options: BuildReleaseOptions): BuiltRelease {
   }
   const files: ReleaseFile[] = [];
   const data: Record<string, Buffer> = {};
+  /** The plain scripts of a remote of that kind, by path. */
+  const scripts: Record<string, string> = {};
   for (const path of paths) {
     const bytes = readFileSync(join(dir, path));
     data[path] = bytes;
@@ -160,25 +172,21 @@ export function buildRelease(options: BuildReleaseOptions): BuiltRelease {
     if (/\.(m?js|css)$/i.test(path)) {
       const code = bytes.toString("utf8");
       const isEntry = script && path === remoteEntry;
-      if (script && !isEntry && !/\.css$/i.test(path)) {
-        errors.push(
-          `${path}: a plain script remote is one file: "${remoteEntry}" would load this one by URL, unverified. ` +
-            `Build every chunk into it (preset "webos4" of @js-stack/micro/vite does)`,
-        );
-        continue;
-      }
+      const isScript = script && !/\.css$/i.test(path);
+      if (isScript) scripts[path] = code;
       if (isEntry && /\bcurrentScript\b/.test(code) && !code.includes(SCRIPT_META))
         warnings.push(
           `${path} reads its own address (document.currentScript), which is a blob: URL here: images and ` +
             `styles it loads next to it will not be found.`,
         );
-      const found = findLinks(path, code, { paths: pathSet, publicPath, script: isEntry });
+      const found = findLinks(path, code, { paths: pathSet, publicPath, script: isScript });
       errors.push(...found.errors);
       warnings.push(...found.warnings);
       if (found.links.length) file.links = found.links;
     }
     files.push(file);
   }
+  if (scripts[remoteEntry] !== undefined) errors.push(...chunkErrors(remoteEntry, scripts));
   if (!pathSet.has(remoteEntry)) errors.push(`the remote entry "${remoteEntry}" is not in ${dir}`);
   try {
     loadOrder(files);
@@ -208,6 +216,9 @@ export function buildRelease(options: BuildReleaseOptions): BuiltRelease {
   };
   mkdirSync(folder, { recursive: true });
   mkdirSync(join(options.out, "versions"), { recursive: true });
+  if (options.readableNames) nameFiles(files, folder);
+  // What the client checks, before anything is written.
+  checkRelease({ ...release, channel: "-", seq: 0, rollout: 0, killSwitch: false }, app);
   const written: string[] = [];
   for (const f of files) {
     const target = join(folder, storedName(f));
@@ -223,6 +234,8 @@ export function buildRelease(options: BuildReleaseOptions): BuiltRelease {
   if (options.channel) {
     out.signed = publishChannel({
       out: options.out,
+      filesDir: options.filesDir,
+      channelInFiles: options.channelInFiles,
       channel: options.channel,
       version: options.version,
       rollout: options.rollout,
@@ -232,6 +245,42 @@ export function buildRelease(options: BuildReleaseOptions): BuiltRelease {
     });
   }
   return out;
+}
+
+/** A word, or words, or a number with or without its unit: `registry`, `MyWidget`, `version2`, `1080p`, `64x64`. */
+const WORD = /^([A-Z]?[a-z]*([A-Z][a-z]+)*\d*|\d+[a-z]*\d*)$/;
+
+/**
+ * Whether the build put a hash of the file's content in `name`, as Vite does: 8 characters after a `-` or a `.`.
+ * Characters that may be words are not taken for one: such a file gets a hash more, never one too few.
+ */
+export function hasContentHash(name: string): boolean {
+  const m = /[-.]([\w-]{8})\.[A-Za-z0-9]+$/.exec(name);
+  return !!m && !m[1].split(/[-_]+/).every((part) => WORD.test(part));
+}
+
+/** Gives each file its name in `folder`: the last part of its path. A name is that of one content, in the folder too. */
+function nameFiles(files: ReleaseFile[], folder: string): void {
+  const taken: Record<string, string> = {};
+  for (const f of files) {
+    const written = f.path.replace(/^.*\//, "");
+    const plain = written.replace(/[^\w.~$@+-]/g, "_").replace(/\.{2,}/g, ".");
+    const [, base, ext] = /^(.*?)(\.[A-Za-z0-9]{1,8})?$/.exec(plain)!;
+    const free = (name: string) => {
+      const known = taken[name.toLowerCase()];
+      if (known) return known === f.sha256;
+      const at = join(folder, name);
+      return !existsSync(at) || createHash("sha256").update(readFileSync(at)).digest("hex") === f.sha256;
+    };
+    f.name = plain === written && hasContentHash(plain) && free(plain) ? plain : undefined;
+    // 8 characters of the SHA-256; more where another content has that name.
+    for (let n = 8; !f.name; n += 8) {
+      const name = `${base}-${f.sha256.slice(0, n)}${ext || ""}`;
+      if (n > 64) throw new Error(`"${name}" in ${folder} is not the file its name says.`);
+      if (free(name)) f.name = name;
+    }
+    taken[f.name.toLowerCase()] = f.sha256;
+  }
 }
 
 /** Files of an app's web build that are not part of its bundle: source maps, dot files, the hot-update release folder. */
@@ -342,10 +391,10 @@ export function buildAppRelease(options: BuildAppReleaseOptions): BuiltAppReleas
   mkdirSync(join(options.out, "versions"), { recursive: true });
   const written: string[] = [];
   for (const f of files) {
-    const target = join(options.out, "files", storedName(f));
+    const target = join(options.out, "files", hashName(f));
     if (existsSync(target)) continue;
     writeFileSync(target, data[f.path]);
-    written.push(storedName(f));
+    written.push(hashName(f));
   }
   writeFileSync(join(options.out, "versions", `${options.version}.json`), JSON.stringify(release, null, 2) + "\n");
   const out: BuiltAppRelease = { release, written, warnings };
@@ -376,6 +425,13 @@ export function publicKeyOf(privateKey: KeyObject | string): PublicKeyJwk {
 export interface PublishChannelOptions {
   /** The release folder. */
   out: string;
+  /** The name of its folder of files. Default `"files"`. */
+  filesDir?: string;
+  /**
+   * Write `<channel>.json` into the folder of files, for a host that serves that folder alone. `createHotUpdate`
+   * reads it beside that folder: the host has to map it there. Default `false`.
+   */
+  channelInFiles?: boolean;
   /** The channel to publish on (`production`, `beta`; `builtin` for the copy in the store package). */
   channel: string;
   /** A version built into this folder (`versions/<version>.json`). */
@@ -402,7 +458,11 @@ export function publishChannel(options: PublishChannelOptions): SignedManifest {
   const release: Release | AppRelease = JSON.parse(readFileSync(versionFile, "utf8"));
   const rollout = options.rollout === undefined ? 100 : options.rollout;
   if (!(rollout >= 0 && rollout <= 100)) throw new Error(`The rollout must be 0 to 100 (got ${options.rollout}).`);
-  const channelFile = join(options.out, `${safe(options.channel)}.json`);
+  const channelFile = join(
+    options.out,
+    options.channelInFiles ? filesFolder(options.filesDir) : "",
+    `${safe(options.channel)}.json`,
+  );
   let seq = Date.now();
   if (existsSync(channelFile)) {
     try {
@@ -423,6 +483,8 @@ export function publishChannel(options: PublishChannelOptions): SignedManifest {
       : "remoteType" in release && release.remoteType === "script"
         ? SCRIPT_MANIFEST_FORMAT
         : MANIFEST_FORMAT;
+  // What a device would refuse is not signed (`buildAppRelease` made the files of a whole app).
+  if (format !== APP_MANIFEST_FORMAT) checkRelease(payload, release.app);
   const signed = signPayload(JSON.stringify(payload), options.privateKey, options.keyId || "default", format);
   writeFileSync(channelFile, JSON.stringify(signed, null, 2) + "\n");
   return signed;

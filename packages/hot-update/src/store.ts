@@ -7,6 +7,8 @@ export interface StoredRelease {
   version: string;
   /** The signed channel manifest's text. */
   manifest: string;
+  /** Its files are still on their way: some are not stored yet. */
+  partial?: true;
 }
 
 /**

@@ -18,7 +18,7 @@ import type { HotUpdate } from "./hot-update";
 export async function goBackToBuiltin(updates: HotUpdate): Promise<boolean> {
   let now = true;
   await updates.edit((state, launch, builtin) => {
-    state.active = state.pending = state.lastGood = null;
+    state.active = state.pending = state.partial = state.lastGood = null;
     state.failedStarts = 0;
     state.timedOut = false;
     if (launch.source === "builtin") return;

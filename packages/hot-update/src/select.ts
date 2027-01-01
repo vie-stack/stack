@@ -8,6 +8,8 @@ export interface AppState {
   active: string | null;
   /** A downloaded version that becomes active at the next launch. */
   pending: string | null;
+  /** A version whose download did not end: what is there of it is kept, for the next check to go on with. */
+  partial?: string | null;
   /** The last stored version that called `markReady`. */
   lastGood: string | null;
   /** Versions that failed to start: never activated or downloaded again. */
@@ -90,6 +92,7 @@ export function decideLaunch(
   const drop = (version: string | null) => (version && builtin && isBuiltinNewer(builtin, version) ? null : version);
   state.pending = drop(state.pending);
   state.lastGood = drop(state.lastGood);
+  state.partial = drop(state.partial || null);
   if (state.active && !drop(state.active)) {
     state.active = null;
     state.failedStarts = 0;

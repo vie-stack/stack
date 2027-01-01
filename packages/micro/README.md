@@ -277,6 +277,7 @@ unless you ask for them:
 | `buildTarget` | Vite's `build.target` when the Vite config sets none. `false` leaves Vite's default.                                                                                                                                                  | `false` (with `"tv"`: `"chrome68"`, `TV_TARGET`; with `"webos4"`: `"chrome53"`, `WEBOS4_TARGET`) |
 | `polyfills`   | Put `LEGACY_POLYFILLS` first in `index.html`.                                                                                                                                                                                         | `false` (with a preset: `true`; `"webos4"` adds `WEBOS4_POLYFILLS`)                              |
 | `classic`     | `vite build` writes plain scripts instead of ES modules: `remoteEntry.js` sets a global, a page loads one script.                                                                                                                     | `false` (with `"webos4"`: `true`)                                                                |
+| `split`       | With `classic`, for a mini app: a small `remoteEntry.js` and a plain script for each chunk (see [Several files](#several-files)). `true`, or `{ libraries }`.                                                                         | `false`: one script                                                                              |
 | `root`        | The folder of the app's package.json.                                                                                                                                                                                                 | the current directory                                                                            |
 
 `sharedSingletons({ root, singletons, preset })` returns the `shared` config alone, for a config
@@ -478,13 +479,51 @@ It is `preset: "tv"` with these differences:
   (`remoteEntry.type` is `"global"` in `mf-manifest.json`), and its own `index.html` holds its script. A host's
   `index.html` loads one script, and it keeps no `remoteEntry.js` nor manifest when it exposes nothing.
 
-What it costs: nothing is loaded lazily (every `import()` of the app is in the one script), and an `import()` of
+What it costs: nothing is loaded lazily (every `import()` of the app is in the one script, unless you
+[split](#several-files) it), and an `import()` of
 any other URL rejects, so such a host loads plain script mini apps only. `vite dev` still serves ES modules: use
 a current browser there. No source maps are kept.
 
 A host with plain `@js-stack/micro` loads such a mini app by its manifest URL, as any other;
 [`@js-stack/hot-update`](../hot-update/README.md#webos-4-plain-scripts) updates it. `pnpm webos4:check` builds the example this
 way and runs it from `file:`, and `test/classic.test.ts` runs both outputs where `import()` rejects.
+
+#### Several files
+
+On the docs site: https://vie-stack.github.io/micro/old-engines#split
+
+`split: true` keeps the chunks of a mini app as files of their own, each a plain script:
+
+```js
+plugins: [
+  microFederation({ name: "news", preset: "webos4", split: true, exposes: { "./entry": "./src/entry.tsx" } }),
+],
+```
+
+- **`remoteEntry.js` is small** (about 30 KB, 9 KB gzip) and only starts the rest. An `import()` in your code
+  loads its file when it is called, not at the start.
+- **Libraries are apart from your code:** what `node_modules` holds is in `assets/libs-<hash>.js`, and what only
+  lazy parts use of it in `assets/libs-lazy-<hash>.js`. An update of your own code leaves both files as they are, so
+  a TV with hot updates does not download them again. They do change when your code starts to use another export
+  of a library: unused exports are left out. `split: { libraries: ["/src/vendor/", /\/packages\/ui\//] }` adds code that is
+  not in `node_modules`: a part of its path, or a pattern.
+- **File names have the hash of what is in them**, and files name each other without it: a change in one file
+  changes no other but `remoteEntry.js`.
+- **Choose other files** with Vite's `build.rolldownOptions.output.codeSplitting.groups`, which go before the
+  libraries'. Aim for 20 files or fewer; the build warns above that. A few of them are the federation plugin's, and
+  the copies of shared packages (Solid) that run only when the host has none.
+- **A plugin that lowers the output** (Babel, for syntax an old engine runs slowly) works with it and needs no code of
+  yours. It may change the chunks or the written scripts, up to `writeBundle`: helpers it adds around a script are moved
+  into the script's own call, and the file is named by what is in it then. A plugin that asks for one classic script
+  (`output.format: "iife"`) fails the build: turn that part of it off, the scripts are made here.
+- **A lazy part that does not load, or throws, rejects its `import()`** with an error that names the file. Show it;
+  the next `import()` asks again.
+- No `eval`, and no global but `name`: a page needs no `'unsafe-eval'`, and two versions do not mix.
+- The host needs nothing: the loader is in `remoteEntry.js`. One host runs mini apps of either kind.
+
+In a desktop Chromium 53, a stored mini app of 1.4 MB, 0.55 MB of it lazy, showed its first screen after 1296 ms in
+several files and 1464 ms in one script; compiling took 46 ms in place of 125 ms (medians of 11 starts). A mini app
+with little lazy code gains little: measure yours.
 
 ## Limits
 

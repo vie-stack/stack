@@ -177,21 +177,22 @@ export function localStorageFallback(options: LocalStorageFallbackOptions = {}):
       states = {};
       releases = [];
     }
-    for (const pointers of [["active", "pending", "lastGood"], ["active"]] as (keyof AppState)[][]) {
+    for (const pointers of [["active", "pending", "partial", "lastGood"], ["active"]] as (keyof AppState)[][]) {
       try {
         clearLocal();
         const copied: Record<string, true> = {};
-        const copy = async (sha256: string) => {
+        const copy = async (sha256: string, partial?: true) => {
           if (copied[sha256]) return;
           copied[sha256] = true;
           const data = await get<ArrayBuffer>(FILES, sha256);
+          if (!data && partial) return;
           if (!data) throw fail(`the file ${sha256} is missing.`);
           await putLocalFile(sha256, new Uint8Array(data));
         };
         for (const r of releases) {
           const state = states[r.app];
           if (!state || !pointers.some((p) => state[p] === r.version)) continue;
-          for (const f of filesOf(r)) await copy(f.sha256);
+          for (const f of filesOf(r)) await copy(f.sha256, r.partial);
           await write(at(RELEASES, releaseKey(r.app, r.version)), JSON.stringify(r));
         }
         for (const sha256 of Object.keys(page.used)) await copy(sha256);
@@ -236,7 +237,8 @@ export function localStorageFallback(options: LocalStorageFallbackOptions = {}):
         () => put(RELEASES, releaseKey(r.app, r.version), r),
         async () => {
           for (const f of filesOf(r))
-            if (area!.getItem(at(FILES, f.sha256)) === null) throw fail(`"${f.path}" of ${r.version} was not stored.`);
+            if (!r.partial && area!.getItem(at(FILES, f.sha256)) === null)
+              throw fail(`"${f.path}" of ${r.version} was not stored.`);
           await write(at(RELEASES, releaseKey(r.app, r.version)), JSON.stringify(r));
         },
       ),

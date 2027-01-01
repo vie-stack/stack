@@ -24,6 +24,11 @@ export interface ResolveContext {
 /** What `@js-stack/micro/vite` writes for `import.meta` in a plain script (its `src/node/classic.ts`). */
 export const SCRIPT_META = "__jsStackMeta";
 
+/** The names `@js-stack/micro/vite` writes in a remote of several plain scripts (its `src/node/split.ts`). */
+const CHUNKS = "__jsStackChunks";
+const CHUNK_CALLS = ["__jsStackRequire", "__jsStackImport"];
+const CHUNK_START = "document.currentScript.__jsStackChunk(function(";
+
 interface Node {
   type: string;
   start: number;
@@ -148,6 +153,92 @@ export function findLinks(path: string, text: string, ctx: ResolveContext): Foun
   visit(ast);
   out.links.sort((a, b) => a[1] - b[1]);
   return out;
+}
+
+/**
+ * Checks a remote of several plain scripts (`code`: the text of each, by path): the list of chunks in the remote
+ * entry has every script of the release and no other, each one does nothing until the loader gives it its code
+ * a place, and names only chunks of the list. Gives what is wrong.
+ */
+export function chunkErrors(entry: string, code: Record<string, string>): string[] {
+  const errors: string[] = [];
+  let list: Record<string, string[]> | undefined;
+  const each = (n: Node, visit: (n: Node) => void) => {
+    visit(n);
+    for (const key of Object.keys(n)) {
+      const v = n[key];
+      for (const c of Array.isArray(v) ? v : [v])
+        if (c && typeof c === "object" && typeof (c as Node).type === "string") each(c as Node, visit);
+    }
+  };
+  const trees: Record<string, Node> = {};
+  for (const path of Object.keys(code)) {
+    try {
+      trees[path] = parse(code[path], { ecmaVersion: "latest", sourceType: "script" }) as unknown as Node;
+    } catch {
+      // `findLinks` says so.
+      return errors;
+    }
+  }
+  each(trees[entry], (n) => {
+    if (list || n.type !== "VariableDeclarator" || (n.id as { name?: string }).name !== CHUNKS || !n.init) return;
+    try {
+      list = JSON.parse(code[entry].slice((n.init as Node).start, (n.init as Node).end));
+    } catch {}
+  });
+  const others = Object.keys(code).filter((path) => path !== entry);
+  if (!list) {
+    for (const path of others)
+      errors.push(
+        `${path}: "${entry}" is one plain script and would load this one by URL, unverified. Build every chunk into ` +
+          `it (preset "webos4" of @js-stack/micro/vite does), or build with its split option`,
+      );
+    return errors;
+  }
+  const has = (name: unknown): name is string => Object.prototype.hasOwnProperty.call(list, String(name));
+  const byPath: Record<string, string> = {};
+  for (const name of Object.keys(list)) {
+    const [path, ...imports] = list[name];
+    byPath[path || entry] = name;
+    if (path && !code[path])
+      errors.push(`${entry}: its chunk "${name}" is "${path}", which is not a file of the release`);
+    for (const i of imports)
+      if (!has(i)) errors.push(`${entry}: its chunk "${name}" imports "${i}", which it does not have`);
+  }
+  for (const path of Object.keys(code)) {
+    const name = byPath[path];
+    if (name === undefined) {
+      errors.push(`${path}: "${entry}" has no such chunk`);
+      continue;
+    }
+    if (path !== entry) {
+      const { body } = trees[path] as unknown as { body: Node[] };
+      const only = body.length === 1 && body[0].type === "ExpressionStatement" && (body[0].expression as Node);
+      if (!only || only.type !== "CallExpression" || !code[path].startsWith(CHUNK_START))
+        errors.push(`${path}: it is not a chunk as the split option of @js-stack/micro/vite writes it`);
+    }
+    each(trees[path], (n) => {
+      if (n.type !== "CallExpression") return;
+      const at = CHUNK_CALLS.indexOf((n.callee as { name?: string }).name || "");
+      const arg = (n.arguments as Node[])[0];
+      const target =
+        at < 0 || !arg
+          ? undefined
+          : arg.type === "Literal"
+            ? arg.value
+            : arg.type === "TemplateLiteral" && !(arg.expressions as Node[]).length
+              ? (arg.quasis as { value: { cooked: string } }[])[0].value.cooked
+              : undefined;
+      if (typeof target !== "string") return;
+      if (!has(target))
+        errors.push(
+          `${path}:${line(code[path], n.start)}: import of ${JSON.stringify(target)}, which is no chunk of the release`,
+        );
+      else if (at === 0 && list![name].indexOf(target, 1) < 0)
+        errors.push(`${path}:${line(code[path], n.start)}: "${entry}" does not load "${target}" before it`);
+    });
+  }
+  return errors;
 }
 
 const CSS_URL = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]*))\s*\)/g;

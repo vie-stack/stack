@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { IDBFactory } from "fake-indexeddb";
 import { buildRelease, generateKeys, publishChannel } from "@js-stack/hot-update/node";
+import { splitRemote } from "../../micro/src/node/split";
 import { indexedDbStore, type ModuleEnv, type PublicKeyJwk } from "@js-stack/hot-update";
 
 /** A temp folder for one test. */
@@ -116,6 +117,7 @@ export function releaseSetup(
   dist: (dir: string, version: string, o?: { solid?: string }) => void = fakeDist,
   builtin = "1.0.0",
   filesDir?: string,
+  readableNames?: boolean,
 ) {
   const root = tempDir();
   const builtinDir = join(root, "app/builtin/hello");
@@ -131,7 +133,7 @@ export function releaseSetup(
     rmSync(builtinDir, { recursive: true, force: true });
     dist(join(src, "builtin-" + version), version);
     const dir = join(src, "builtin-" + version);
-    buildRelease({ dir, out: builtinDir, version, channel: "builtin", filesDir, ...sign });
+    buildRelease({ dir, out: builtinDir, version, channel: "builtin", filesDir, readableNames, ...sign });
   }
   pack(builtin);
 
@@ -150,7 +152,8 @@ export function releaseSetup(
     ) {
       if (!built[version]) {
         dist(join(src, version), version, { solid: opts.solid });
-        buildRelease({ dir: join(src, version), out: cdnDir, version, minShell: opts.minShell, filesDir });
+        const more = { minShell: opts.minShell, filesDir, readableNames };
+        buildRelease({ dir: join(src, version), out: cdnDir, version, ...more });
         built[version] = true;
       }
       return publishChannel({
@@ -307,4 +310,34 @@ export function fakeStorage(quota = 10 * 1024 * 1024) {
     clear: () => map.clear(),
   };
   return { storage, map, used };
+}
+
+/**
+ * Builds the mini app as several plain scripts, with the code of `microFederation({ split: true })`: what the first
+ * screen needs (`entry`, `libs`) and a lazy part, reached by the global `lazyPart()`. `faults`: the version whose
+ * chunk of that name throws. Gives the `dist` of {@link releaseSetup} for the versions built.
+ */
+export async function fakeSplitDists(versions: string[], faults: Record<string, string> = {}) {
+  const built: Record<string, Record<string, string>> = {};
+  for (const version of versions) {
+    const dir = tempDir();
+    const fault = (at: string) => (faults[version] === at ? `throw new Error("fault: ${at}");` : "");
+    const chunks: Record<string, string> = {
+      "remoteEntry.js": `import { lib } from "./assets/libs.js";
+        export async function init() { ${fault("init")} return lib; }
+        export async function get() { const m = await import("./assets/entry.js"); return () => m; }`,
+      "assets/libs.js": `${fault("libs")} export const lib = "lib";`,
+      "assets/entry.js": `import { lib } from "./libs.js"; ${fault("entry")}
+        self.lazyPart = () => import("./lazy.js");
+        export default { meta: { name: "hello", version: "${version}", title: new URL("style.css", import.meta.url).href }, mount() { return lib; } };`,
+      "assets/lazy.js": `import { lib } from "./libs.js"; ${fault("lazy")} export const lazy = lib + " ${version}";`,
+    };
+    writeTree(dir, chunks);
+    const remote = { file: "remoteEntry.js", global: "hello" };
+    built[version] = await splitRemote({ dir, target: false, minify: false, chunks: Object.keys(chunks), remote });
+  }
+  return (dir: string, version: string) => {
+    fakeScriptDist(dir, version);
+    writeTree(dir, built[version]);
+  };
 }

@@ -12,30 +12,30 @@ CLI, the release format or a limit updates its pages too (the `stack-docs` skill
 
 ## Where things are
 
-| File                                       | What                                                                                                                                                                |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/hot-update/src/hot-update.ts`    | `createHotUpdate`: `start` (launch choice, ready timer), `check`, download, `collect`, the plugin.                                                                  |
-| `packages/hot-update/src/select.ts`        | `decideLaunch` (pure launch choice), `needsStoreUpdate` (minShell + micro's `checkShared`).                                                                         |
-| `packages/hot-update/src/manifest.ts`      | `verifyManifest` (signature, shape, app, channel), `storedName`.                                                                                                    |
-| `packages/hot-update/src/signed.ts`        | The envelope (`openSigned`, `checkChannel`, `PATH`, `storedName`) and, in `signed-types.ts`, the types with no import of micro: `./tauri` must reach no `types.ts`. |
-| `packages/hot-update/src/app-manifest.ts`  | `verifyAppManifest`: the app bundle's shape (`kind`, version, paths).                                                                                               |
-| `packages/hot-update/src/loader.ts`        | `rewrite`, `loadOrder`, `createModules`: `blob:` URLs from verified bytes; the run-time registry.                                                                   |
-| `packages/hot-update/src/store.ts`         | `indexedDbStore`: `state`, `releases`, `files` (by SHA-256).                                                                                                        |
-| `packages/hot-update/src/at-start.ts`      | `./at-start`: `createHotUpdateAtStart`, an update taken during the start, with a time limit.                                                                        |
-| `packages/hot-update/src/script.ts`        | `./script`: `scriptRemotes`, the `ModuleEnv` that runs a plain script remote by a script tag.                                                                       |
-| `packages/hot-update/src/local-storage.ts` | `./local-storage`: `localStorageFallback`, the store that moves to localStorage.                                                                                    |
-| `packages/hot-update/src/disk.ts`          | What `./local-storage` and `./app-indexeddb` share: `timedIdb`, `textArea`, `pack`/`unpack`, `LOCAL_LIMIT`.                                                         |
-| `packages/hot-update/src/crypto.ts`        | `HotCrypto`, `webCrypto`, base64url and hex helpers.                                                                                                                |
-| `packages/hot-update/src/js-crypto.ts`     | `./js-crypto`: SHA-256 and P-256 verification in plain numbers (24-bit limbs, Montgomery), no `BigInt`.                                                             |
-| `packages/hot-update/src/node/links.ts`    | `findLinks`: acorn parse of JS, `url()` of CSS, specifier resolution.                                                                                               |
-| `packages/hot-update/src/node/release.ts`  | `buildRelease`, `publishChannel`, `signPayload`, keys, `contentSecurityPolicy`.                                                                                     |
-| `packages/hot-update/src/node/cli.ts`      | `main`: the CLI commands; `bin/hot-update.js` calls it.                                                                                                             |
-| `packages/hot-update/templates/`           | Tizen `config.xml`, webOS `appinfo.json` and CSP meta tag, Android WebView and network config.                                                                      |
-| `packages/hot-update/src/tauri.ts`         | `./tauri`: `createAppUpdate` (`boot`, `check`, `markReady`, `applyNow`) for desktop and phone apps.                                                                 |
-| `packages/hot-update/src/app-select.ts`    | `compareVersions`, `decideAppUpdate` (pure: kill, minShell, built-in, bad, rollout, stored).                                                                        |
-| `packages/hot-update/tauri/`               | The Rust plugin crate `tauri-plugin-hot-update`: serves the active bundle, `boot.json`, watchdog.                                                                   |
-| `examples/host/scripts/release.mjs`        | The example releases (keys, four hello builds, built-in copy, CDN channels).                                                                                        |
-| `examples/host/scripts/cdn.mjs`            | The example CDN on :5182.                                                                                                                                           |
+| File                                       | What                                                                                                                                                              |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/hot-update/src/hot-update.ts`    | `createHotUpdate`: `start` (launch choice, ready timer), `check`, download, `collect`, the plugin.                                                                |
+| `packages/hot-update/src/select.ts`        | `decideLaunch` (pure launch choice), `needsStoreUpdate` (minShell + micro's `checkShared`).                                                                       |
+| `packages/hot-update/src/manifest.ts`      | `verifyManifest` (signature, shape, names, app, channel), `storedName` (a file's `name`, else `hashName`).                                                        |
+| `packages/hot-update/src/signed.ts`        | The envelope (`openSigned`, `checkChannel`, `PATH`, `hashName`) and, in `signed-types.ts`, the types with no import of micro: `./tauri` must reach no `types.ts`. |
+| `packages/hot-update/src/app-manifest.ts`  | `verifyAppManifest`: the app bundle's shape (`kind`, version, paths).                                                                                             |
+| `packages/hot-update/src/loader.ts`        | `rewrite`, `loadOrder`, `createModules`: `blob:` URLs from verified bytes; the run-time registry.                                                                 |
+| `packages/hot-update/src/store.ts`         | `indexedDbStore`: `state`, `releases`, `files` (by SHA-256).                                                                                                      |
+| `packages/hot-update/src/at-start.ts`      | `./at-start`: `createHotUpdateAtStart`, an update taken during the start, with a time limit.                                                                      |
+| `packages/hot-update/src/script.ts`        | `./script`: `scriptRemotes`, the `ModuleEnv` that runs a plain script remote by a script tag.                                                                     |
+| `packages/hot-update/src/local-storage.ts` | `./local-storage`: `localStorageFallback`, the store that moves to localStorage.                                                                                  |
+| `packages/hot-update/src/disk.ts`          | What `./local-storage` and `./app-indexeddb` share: `timedIdb`, `textArea`, `pack`/`unpack`, `LOCAL_LIMIT`.                                                       |
+| `packages/hot-update/src/crypto.ts`        | `HotCrypto`, `webCrypto`, base64url and hex helpers.                                                                                                              |
+| `packages/hot-update/src/js-crypto.ts`     | `./js-crypto`: SHA-256 and P-256 verification in plain numbers (24-bit limbs, Montgomery), no `BigInt`.                                                           |
+| `packages/hot-update/src/node/links.ts`    | `findLinks`: acorn parse of JS, `url()` of CSS, specifier resolution.                                                                                             |
+| `packages/hot-update/src/node/release.ts`  | `buildRelease`, `publishChannel`, `signPayload`, keys, `contentSecurityPolicy`.                                                                                   |
+| `packages/hot-update/src/node/cli.ts`      | `main`: the CLI commands; `bin/hot-update.js` calls it.                                                                                                           |
+| `packages/hot-update/templates/`           | Tizen `config.xml`, webOS `appinfo.json` and CSP meta tag, Android WebView and network config.                                                                    |
+| `packages/hot-update/src/tauri.ts`         | `./tauri`: `createAppUpdate` (`boot`, `check`, `markReady`, `applyNow`) for desktop and phone apps.                                                               |
+| `packages/hot-update/src/app-select.ts`    | `compareVersions`, `decideAppUpdate` (pure: kill, minShell, built-in, bad, rollout, stored).                                                                      |
+| `packages/hot-update/tauri/`               | The Rust plugin crate `tauri-plugin-hot-update`: serves the active bundle, `boot.json`, watchdog.                                                                 |
+| `examples/host/scripts/release.mjs`        | The example releases (keys, four hello builds, built-in copy, CDN channels).                                                                                      |
+| `examples/host/scripts/cdn.mjs`            | The example CDN on :5182.                                                                                                                                         |
 
 ## How a launch runs
 
@@ -62,6 +62,9 @@ Rules when changing it:
   built-in one behind the same container. Only a `BAD_*` error of `loadStored` or a script that throws marks a
   version bad: a store that does not answer counts in `failedReads` (3 in a row drop the version, to be downloaded
   again).
+- A download writes its record first (`partial: true`, and `state.partial`): it keeps the files that came from being
+  cleaned up, by any mini app of the page's store, until the channel names another version. Nothing runs a version
+  that is only `partial`: `pending` is set once every file is stored.
 - `HotUpdate.edit` is the one way for a subpath to change the state (`goBackToBuiltin` in `src/builtin.ts`): it runs
   after a running check, and gives the built-in version only while nothing was loaded.
 - Chromium before 64 ignores the `cache` option of `fetch`: nothing may rely on it alone. Files go through `readChecked`
@@ -99,7 +102,11 @@ older build has `new URL(x, __jsStackMeta.url)` (`SCRIPT_META`), which `findLink
 and `async = false`: Chromium keeps compiled code only of a script with an http(s) URL, and Chromium 53 of none that
 is async (measure with a trace: `V8.CompileCode`, `V8.CompileDeserialize`). Whatever fails there but the script's own
 throw ends in the `blob:` copy.
-Another `.js` file or an `import()` is an error: it would load by URL. SystemJS is not supported (rolldown writes
+A mini app built with micro's `split` is several such scripts, in the same signed format: the loader is in its
+`remoteEntry.js` and asks `__jsStackFile` for each chunk, so nothing of it is in the client, and an installed app runs both
+kinds. `chunkErrors` (`src/node/links.ts`) reads the list in the entry (`__jsStackChunks`) and refuses a script that is not
+in it, one that is missing or not in the loader's wrapper, and a name it does not have. An `import()` is an error: it
+would load by URL. SystemJS is not supported (rolldown writes
 no such format).
 
 `localStorageFallback()` is a `HotStore`: every call runs in one queue for all the stores of a page
@@ -107,13 +114,15 @@ no such format).
 that localStorage is the store. `page.used` names the files a download counts on before a release names them: a
 move must take them along. An IndexedDB that answers no read is not empty (see `silent` below).
 
-Tests: `test/script.test.ts` (script tags on node:vm, where `import()` rejects), `test/local-storage.test.ts`,
+Tests: `test/script.test.ts` (script tags on node:vm, where `import()` rejects), `test/split.test.ts` (several scripts,
+made by micro's own `splitRemote`: `fakeSplitDists` in `test/fixtures.ts`), `test/local-storage.test.ts`,
 and `pnpm webos4:check` (from `file:`; also with a Chromium 53 as `CHROME_PATH`).
 
 ## Release format
 
 ```text
-<out>/files/<sha256>.<ext>      content-addressed files (`filesDir`, `--files-dir`: another folder name, mini apps only)
+<out>/files/<sha256>.<ext>      content-addressed files (`filesDir`, `--files-dir`: another folder name, mini apps only;
+                                `readableNames`, `--readable-names`: the build's own names, in `ReleaseFile.name`, signed)
 <out>/versions/<version>.json   Release (unsigned)
 <out>/<channel>.json            SignedManifest { format, keyId, signature, payload: JSON of ChannelRelease }
 ```

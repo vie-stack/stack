@@ -7,7 +7,7 @@ import { verifyAppManifest, webCrypto, type AppChannelRelease, type ModuleEnv } 
 import { appIndexedDb, rewriteHtml } from "@js-stack/hot-update/app-indexeddb";
 import { buildAppRelease } from "@js-stack/hot-update/node";
 import { createAppUpdate, type NativeBridge, type NativeState } from "@js-stack/hot-update/tauri";
-import { storedName } from "../src/signed";
+import { hashName } from "../src/signed";
 import { fakeStorage, limitedIdb, tempDir, testKey, writeTree } from "./fixtures";
 
 /*
@@ -743,7 +743,7 @@ describe("two stores in one page, while the bundles move to localStorage", () =>
   }
 
   const bytesOf = (r: ReturnType<typeof release>, f: { sha256: string; path: string }) =>
-    new Uint8Array(readFileSync(join(r.out, "files", storedName(f as Parameters<typeof storedName>[0]))));
+    new Uint8Array(readFileSync(join(r.out, "files", hashName(f as Parameters<typeof hashName>[0]))));
 
   /** What `createAppUpdate` asks of the store for a new bundle, one call each; `fails`: a file does not come. */
   const steps = (s: NativeBridge, r: ReturnType<typeof release>, fails = false): (() => Promise<void>)[] => {

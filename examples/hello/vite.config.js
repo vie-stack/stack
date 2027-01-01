@@ -4,7 +4,8 @@ import { solidJsx } from "../../rolldown.shared.js";
 
 // The mini app: exposes ./entry, shares solid-js and @solidjs/web with the host (the preset's
 // singletons), and emits mf-manifest.json. CORS on, so the host at another port can fetch it.
-// EXAMPLE_PRESET=webos4 builds it for Chrome 53 instead (scripts/webos4-check.mjs).
+// EXAMPLE_PRESET=webos4 builds it for Chrome 53 instead, as one script, or as several with EXAMPLE_SPLIT=1
+// (scripts/webos4-check.mjs).
 export default defineConfig({
   // solidJsx compiles the JSX; Vite's own transform keeps its hands off (and the federation plugin
   // then does not look for a React-style jsx-dev-runtime to share).
@@ -16,6 +17,7 @@ export default defineConfig({
       name: "hello",
       root: import.meta.dirname,
       preset: process.env.EXAMPLE_PRESET || "tv",
+      split: process.env.EXAMPLE_SPLIT === "1",
       exposes: { "./entry": "./src/entry.tsx" },
     }),
   ],

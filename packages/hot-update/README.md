@@ -191,7 +191,7 @@ export default defineConfig({
 });
 ```
 
-The remote entry is an ES module (the preset's default), or one plain script for engines without
+The remote entry is an ES module (the preset's default), or plain scripts for engines without
 `import()` (see [webOS 4](#webos-4-plain-scripts)). The CLI refuses a build it cannot
 verify (a static import cycle between chunks, an import of a URL outside the release, a bare
 specifier) and says why.
@@ -228,8 +228,16 @@ const updates = createHotUpdate({
 - **The checks are the same.** The signature of the manifest, then the size and SHA-256 of every file, and only
   then a script tag runs the remote entry, from a `blob:` URL of the checked bytes. The page's CSP needs
   `script-src blob:`, as for ES modules.
-- **The remote is one script.** Another `.js` file in the build, or an `import()` left in the script, would load
-  code by URL, unverified: the CLI refuses both. A mini app's lazy parts are in that script.
+- **The remote is one script, or several** with [`split: true`](../micro/README.md#several-files) of
+  `@js-stack/micro/vite`. Every file is in the signed manifest, stored before the version is used, and checked
+  before any code runs; a lazy part runs from its checked bytes, with no network. An update downloads only the
+  files that changed, so not the libraries when only your code did. `scriptRemotes()` runs both kinds, and an app
+  goes from one to the other by an update.
+- **What the CLI refuses:** a `.js` file the remote entry does not list, a listed one that is missing or was not
+  written by `split`, a link to a file the release does not have, and an `import()` left in a script, which would load
+  code by URL, unverified.
+- **A lazy part that throws** rejects its `import()`: the app shows it. The version is not marked bad for it. One that
+  throws while the mini app loads counts as a load that failed, as in one script.
 - **Give each kind of app a release folder of its own.** The manifest of a script release has a `format` of its
   own: an app without `scriptRemotes()` refuses it, and one with it refuses an ES module release
   (`BAD_MANIFEST`), before a file is downloaded. The version that runs stays.
@@ -276,6 +284,9 @@ in place of 1456 ms: the rest of a launch does not change, so measure yours.
 - **The CDN** must serve `files/` with `Access-Control-Allow-Origin` and a `max-age` of a day or more
   (`Cache-Control: public, max-age=31536000, immutable`). With less, the stored copy runs.
 - **The CSP** needs the CDN in `script-src`: `hot-update csp --cdn <origin> --cached-scripts`.
+- **It is for one script.** Of a mini app built with `split`, only the small `remoteEntry.js` runs from its URL, and the
+  other files are compiled at every launch. Choose `split` when much of the app is lazy, `cachedScripts()` when
+  little is and your TVs keep an HTTP cache.
 - **Build the mini app with this version of `@js-stack/micro` or newer.** An older build has its files' addresses
   written into the script at launch, so it runs from the stored copy.
 - The engine stores the compiled code at the second launch of a version, when it comes within three days of the
@@ -508,19 +519,20 @@ So hot-update does not let the browser fetch any file of the release:
 
 What each hook covers:
 
-| What is loaded                           | Through                              | Verified by                                         |
-| ---------------------------------------- | ------------------------------------ | --------------------------------------------------- |
-| the mini app's `mf-manifest.json`        | federation `fetch` hook              | served from the verified bytes                      |
-| `remoteEntry.js`                         | federation `loadEntry` hook          | `import()` of its verified `blob:`                  |
-| chunks imported by other chunks          | no hook: the browser's module loader | rewritten to verified `blob:` URLs (links)          |
-| CSS of an expose, assets by `new URL(…)` | no hook                              | rewritten (links)                                   |
-| a plain script `remoteEntry.js`          | federation `loadEntry` hook          | a script tag with its verified `blob:` (`./script`) |
-| a script or a preload by URL             | `createScript`, `createLink`         | refused (`UNVERIFIED_LOAD`)                         |
+| What is loaded                           | Through                                     | Verified by                                         |
+| ---------------------------------------- | ------------------------------------------- | --------------------------------------------------- |
+| the mini app's `mf-manifest.json`        | federation `fetch` hook                     | served from the verified bytes                      |
+| `remoteEntry.js`                         | federation `loadEntry` hook                 | `import()` of its verified `blob:`                  |
+| chunks imported by other chunks          | no hook: the browser's module loader        | rewritten to verified `blob:` URLs (links)          |
+| CSS of an expose, assets by `new URL(…)` | no hook                                     | rewritten (links)                                   |
+| a plain script `remoteEntry.js`          | federation `loadEntry` hook                 | a script tag with its verified `blob:` (`./script`) |
+| the other files of a `split` remote      | no hook: the loader in its `remoteEntry.js` | a script tag with its verified `blob:`              |
+| a script or a preload by URL             | `createScript`, `createLink`                | refused (`UNVERIFIED_LOAD`)                         |
 
 What a release must be (the CLI checks all of it):
 
 - An ES module remote entry (`remoteEntry.type: "module"`, the preset's default), or one plain script
-  that sets a global, with no other `.js` file and no `import()` ([webOS 4](#webos-4-plain-scripts)).
+  that sets a global, with no other `.js` file but those of `split` and no `import()` ([webOS 4](#webos-4-plain-scripts)).
 - **No static import cycle between chunks**: a module's `blob:` URL is made after the URLs of
   what it imports. Rolldown rarely makes one; if the CLI reports one, change the chunking
   (`build.rollupOptions.output.manualChunks` or `advancedChunks`). Dynamic imports may form
@@ -595,15 +607,17 @@ On the docs site: https://vie-stack.github.io/hot-update/releases#the-cli
 hot-update keygen  --out <dir> [--key-id <id>]
 hot-update build   --dir <built mini app> --out <release folder> --version <v>
                    [--channel <name>] [--rollout <0-100>] [--kill-switch] [--min-shell <v>]
-                   [--app <name>] [--files-dir <name>] [--key-id <id>] [--key-file <file>]
+                   [--app <name>] [--files-dir <name>] [--readable-names] [--channel-in-files]
+                   [--key-id <id>] [--key-file <file>]
 hot-update publish --out <release folder> --channel <name> --version <v>
                    [--rollout <0-100>] [--kill-switch] [--key-id <id>] [--key-file <file>]
+                   [--files-dir <name>] [--channel-in-files]
 hot-update build-app --dir <web build> --out <release folder> --version <v> --app <app id>
                    [--entry <page>] [--min-shell <v>] [--channel <name>] [--rollout <0-100>]
                    [--kill-switch] [--key-id <id>] [--key-file <file>]
 hot-update public-key [--key-id <id>] [--key-file <file>]
 hot-update verify  --out <release folder> --channel <name> --public-key <file>
-                   [--files-dir <name>]
+                   [--files-dir <name>] [--channel-in-files]
 hot-update csp     --cdn <origin> [--html <built index.html>] [--cached-scripts]
 ```
 
@@ -620,6 +634,25 @@ the built-in copy alike, and give the same name to `createHotUpdate({ filesDir }
 and to `hot-update verify --files-dir`. It is one folder name of letters, digits, `.`, `_` and `-`. The name is not in
 the manifest: to an app with another one the files are missing (`DOWNLOAD_FAILED`), so the version it has runs on, and
 the new one is not marked bad. Whole-bundle releases (`build-app`) always use `files/`.
+
+**Readable file names:** build with `--readable-names` (`readableNames: true` of `buildRelease`), and each file keeps
+the last part of the path the build gave it: `files/hls-3aY0_cgp.js`. A file with no content hash in its name gets the
+first 8 characters of its SHA-256 (`remoteEntry-1f0c2a9b.js`); so does one whose hash could be a word or a number, and
+one whose name another content has in the folder already. The name is in the signed manifest. The CLI does not build
+or sign, and an app refuses (`BAD_MANIFEST`), a name that is not one plain file name (a slash, a backslash, `..`, a
+query, a scheme, an empty one) and one that two contents share, upper and lower case taken as the same.
+
+Every check still goes by the whole SHA-256, and so does the store of the device: the same content under another name
+is not downloaded again. It works with one script and with `split`, with `filesDir`, with `cachedScripts` and for the
+built-in copy, and `verify` needs no option for it. **An installed app reads the names only from the version of this
+package that has them on**: an older one looks for `files/<sha256>.<ext>`, stays on the version it has
+(`DOWNLOAD_FAILED`), and does not mark the new one bad. Ship the app first, then build with the option. Releases
+without names work as before. Whole-bundle releases (`build-app`) have no such option.
+
+**The channel manifest inside the files folder:** with `--channel-in-files` (`channelInFiles`), `build`, `publish` and
+`verify` have it at `<out>/<files folder>/<channel>.json` (`static/production.json` with `--files-dir static`), for a
+host that serves that folder alone. `createHotUpdate` still reads `<url><channel>.json`, beside that folder: the host
+has to map that address to the file. Cache it for a short time only, unlike the files around it.
 
 Serve it with **CORS** (`Access-Control-Allow-Origin`) for the shell's origin (`file://` and
 packaged apps send `Origin: null`; `*` is simplest, the files are public). The same functions
@@ -816,6 +849,9 @@ versions share their common files). Not in Cache Storage or a service worker:
   stays.
 - Packaged Tizen apps run from `file:` URLs, where service workers cannot be registered.
 
+A download that is cut (no network, the app is closed) leaves the running version alone, and the next check fetches
+only the files that did not come. What came is kept until the channel names another version.
+
 After `markReady()` and after each download, versions that are not active, pending or last good
 are deleted, then files no stored version uses. A TV usually has some tens of MB for an app's
 storage; keep releases small (a mini app is often a few hundred KB).
@@ -900,7 +936,9 @@ Chrome 53 lacks: every script parses as ES2016 (so none has an `import()`), a st
 IndexedDB, and from localStorage where IndexedDB refuses the writes, and a changed file is refused; a version
 whose script throws, a newer built-in version with no network, the way back to it, and a script from the HTTP
 cache are checked too. An update taken during the start runs in that start, or in the next one when the CDN is
-slow, and `jsCrypto` verifies without `crypto.subtle`. The same check passes in a desktop Chromium 53. A packaged app on a webOS 4.10 TV ran the
+slow. hello in several files runs built in and stored, with its lazy part, under a CSP with no `'unsafe-eval'`; an
+update of its code downloads no library; it goes to one script, and one script to it; a changed file is refused, and a lazy part that
+throws is shown. `jsCrypto` verifies without `crypto.subtle`. The same check passes in a desktop Chromium 53. A packaged app on a webOS 4.10 TV ran the
 download, an update during the start, the next start, no network, a wrong key, a changed byte, a remote that throws and one that never shows
 its first screen. There, checking the signature with `crypto.subtle` took 13 ms, then 5 to 6 ms, and the SHA-256 of
 989 KB 7 to 9 ms. With `jsCrypto` they took 158 ms, then 68 to 105 ms, and 313 to 368 ms. `cachedScripts()` has not run on a TV yet: whether its packaged apps keep an HTTP cache decides
@@ -924,7 +962,7 @@ On the docs site: https://vie-stack.github.io/hot-update/limits
   downloaded, not at each launch. The check at launch waits for the network up to `bootTimeout`.
   `tvs run` (the dev server) shows the dev server, not the stored bundle.
 - **ES module releases**, built with `base: "./"`, no module preload and one CSS file, with no
-  static import cycle between chunks (the CLI checks), **or one plain script** (`preset: "webos4"`): no
+  static import cycle between chunks (the CLI checks), **or plain scripts** (`preset: "webos4"`): no
   SystemJS. An app runs one of the two kinds.
 - **webOS 4**: a download goes on in the background and runs at the next launch; without `crypto.subtle` there
   are no updates.

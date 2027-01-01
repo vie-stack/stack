@@ -1,9 +1,10 @@
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { createModules, loadOrder, rewrite, SCRIPT_MANIFEST_FORMAT, type Release } from "@js-stack/hot-update";
-import { buildRelease, findLinks, main } from "@js-stack/hot-update/node";
-import { fakeDist, fakeModules, fakeScriptDist, tempDir, testKey, writeTree } from "./fixtures";
+import { buildRelease, findLinks, main, publishChannel } from "@js-stack/hot-update/node";
+import { fakeDist, fakeModules, fakeScriptDist, fakeSplitDists, tempDir, testKey, writeTree } from "./fixtures";
+import { enclose } from "../../micro/src/node/classic";
 
 const ctx = (paths: string[], publicPath?: string) => ({ paths: new Set(paths), publicPath });
 
@@ -137,6 +138,68 @@ describe("buildRelease", () => {
     }
   });
 
+  it("names the files as the build did with readableNames, with a hash where the build put none", () => {
+    const dir = tempDir();
+    const dist = join(dir, "dist");
+    fakeDist(dist, "2.0.0");
+    const extra = [
+      "hls-3aY0_cgp.js",
+      "a/x.B1k2_-9z.css",
+      "my-registry.js",
+      "tv-1080p-hd.js",
+      "a/logo.png",
+      "b/logo.png",
+    ];
+    writeTree(dist, Object.fromEntries([...extra, "a/ă b.txt"].map((p) => [`assets/${p}`, `/* ${p} */`])));
+    const build = (over = {}) =>
+      buildRelease({ dir: dist, out: join(dir, "out"), version: "2.0.0", readableNames: true, ...over });
+    const { release, written } = build();
+    const of = (r: Release, path: string) => {
+      const f = r.files.find((x) => x.path === path)!;
+      return [f.name!.replace(f.sha256.slice(0, 8), "<hash>"), f.name!];
+    };
+    expect(of(release, "remoteEntry.js")[0]).toBe("remoteEntry-<hash>.js");
+    expect(of(release, "mf-manifest.json")[0]).toBe("mf-manifest-<hash>.json");
+    expect([...extra, "a/ă b.txt"].map((p) => of(release, `assets/${p}`)[0])).toEqual([
+      "hls-3aY0_cgp.js",
+      "x.B1k2_-9z.css",
+      "my-registry-<hash>.js",
+      "tv-1080p-hd-<hash>.js",
+      "logo-<hash>.png",
+      "logo-<hash>.png",
+      "__b-<hash>.txt",
+    ]);
+    expect(readdirSync(join(dir, "out/files")).sort()).toEqual([...new Set(written)].sort());
+    // The same build again: the same names, nothing written.
+    const again = build();
+    expect([again.release.files, again.written]).toEqual([release.files, []]);
+
+    // Other content under a name that is taken, in the folder or in the release (also in other letters): a hash more.
+    writeTree(dist, { "assets/hls-3aY0_cgp.js": "/* other */", "assets/b/X.b1K2_-9Z.css": "/* X */" });
+    const next = build({ version: "3.0.0" }).release;
+    expect(of(next, "assets/hls-3aY0_cgp.js")[0]).toBe("hls-3aY0_cgp-<hash>.js");
+    expect(of(next, "assets/b/X.b1K2_-9Z.css")[0]).toBe("X.b1K2_-9Z-<hash>.css");
+    expect(readFileSync(join(dir, "out/files/hls-3aY0_cgp.js"), "utf8")).toBe("/* hls-3aY0_cgp.js */");
+    // Without the option nothing changes.
+    expect(build({ readableNames: false }).release.files.some((f) => "name" in f)).toBe(false);
+  });
+
+  it("does not sign a version whose names a device would refuse", () => {
+    const dir = tempDir();
+    fakeScriptDist(join(dir, "dist"), "2.0.0");
+    const key = testKey();
+    const out = join(dir, "out");
+    buildRelease({ dir: join(dir, "dist"), out, version: "2.0.0", readableNames: true });
+    const file = join(out, "versions/2.0.0.json");
+    const release = JSON.parse(readFileSync(file, "utf8"));
+    release.files[0].name = "../x.js";
+    writeTree(out, { "versions/2.0.0.json": JSON.stringify(release) });
+    expect(() => publishChannel({ out, channel: "beta", version: "2.0.0", ...key })).toThrow(
+      /has the name "\.\.\/x\.js"/,
+    );
+    expect(existsSync(join(out, "beta.json"))).toBe(false);
+  });
+
   it("refuses a static import cycle", () => {
     const dir = tempDir();
     fakeDist(dir, "1.0.0", { cycle: true });
@@ -196,13 +259,78 @@ describe("buildRelease", () => {
     const build = () => buildRelease({ dir, out: join(tempDir(), "out"), version: "1.0.0" });
     fakeScriptDist(dir, "1.0.0", { links: true });
     writeTree(dir, { "assets/chunk.js": "self.chunk = 1;" });
-    expect(build).toThrow(/assets\/chunk.js: a plain script remote is one file/);
+    expect(build).toThrow(/assets\/chunk.js: "remoteEntry.js" is one plain script and would load this one by URL/);
     fakeScriptDist(tempDir(), "1.0.0");
     rmSync(join(dir, "assets/chunk.js"));
     writeTree(dir, { "remoteEntry.js": `var hello = {}; function f(u) { return import(u); }` });
     expect(build).toThrow(/remoteEntry.js:1: import\(\) in a plain script/);
     writeTree(dir, { "remoteEntry.js": `var hello = { at: document.currentScript.src };` });
     expect(build().warnings).toEqual([expect.stringMatching(/reads its own address/)]);
+  });
+
+  describe("a remote of several plain scripts", () => {
+    let dist: Awaited<ReturnType<typeof fakeSplitDists>>;
+    beforeAll(async () => {
+      dist = await fakeSplitDists(["2.0.0"]);
+    });
+    /** Builds its release after `change` to a script, found by the name of its chunk. */
+    const release = (
+      chunk: string,
+      change: (text: string) => string | undefined,
+      more: Record<string, string> = {},
+    ) => {
+      const dir = tempDir();
+      dist(join(dir, "dist"), "2.0.0");
+      const file = readdirSync(join(dir, "dist"), { recursive: true })
+        .map(String)
+        .find((f) => f.replace(/^assets[\\/]/, "").startsWith(chunk) && f.endsWith(".js"))!;
+      const text = change(readFileSync(join(dir, "dist", file), "utf8"));
+      if (text === undefined) rmSync(join(dir, "dist", file));
+      else writeTree(join(dir, "dist"), { [file]: text });
+      writeTree(join(dir, "dist"), more);
+      return () => buildRelease({ dir: join(dir, "dist"), out: join(dir, "out"), version: "2.0.0" }).release;
+    };
+
+    it("records every script with its size and SHA-256", () => {
+      const built = release("libs", (t) => t)();
+      expect(built.remoteType).toBe("script");
+      const scripts = built.files.filter((f) => f.path.endsWith(".js"));
+      expect(scripts.map((f) => f.path.replace(/-.{8}\.js$/, ""))).toEqual(
+        expect.arrayContaining(["assets/entry", "assets/lazy", "assets/libs", "remoteEntry.js"]),
+      );
+      for (const f of scripts) expect(f).toMatchObject({ sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    });
+
+    it("takes a chunk that another plugin lowered, its helpers put inside by the build", () => {
+      const helper = "function _spread(a) { return Array.from(a); }\n";
+      expect(release("libs", (t) => helper + t)).toThrow(/libs-.*: it is not a chunk/);
+      expect(release("libs", (t) => enclose(helper + t))().remoteType).toBe("script");
+      expect(release("remoteEntry", (t) => enclose(helper + t))().globalName).toBe("hello");
+    });
+
+    it("refuses a script that is not in its list, one that is missing, and links to what it does not have", () => {
+      const same = (t: string) => t;
+      expect(release("libs", same, { "assets/x.js": "self.x = 1;" })).toThrow(
+        /x\.js: "remoteEntry\.js" has no such chunk/,
+      );
+      expect(release("lazy", () => undefined)).toThrow(
+        /its chunk "lazy" is "assets\/lazy-.{8}\.js", which is not a file/,
+      );
+      expect(release("libs", (t) => "self.x = 1;" + t)).toThrow(/libs-.*: it is not a chunk/);
+      expect(release("libs", () => "self.x = 1;")).toThrow(/libs-.*: it is not a chunk/);
+      expect(release("lazy", (t) => t.replace(`Require("libs")`, `Require("other")`))).toThrow(
+        /import of "other", which is no chunk/,
+      );
+      expect(release("entry", (t) => t.replace(`Import("lazy")`, `Import("https://x.test/a.js")`))).toThrow(
+        /import of "https:\/\/x\.test\/a\.js"/,
+      );
+      expect(release("lazy", (t) => t.replace(`Require("libs")`, `Require("entry")`))).toThrow(
+        /does not load "entry" before it/,
+      );
+      expect(release("lazy", (t) => t.replace(`"use strict";`, `"use strict";import("./a.js");`))).toThrow(
+        /import\(\) in a plain script/,
+      );
+    });
   });
 
   it("gives files whose links all lead to other blobs", () => {
@@ -314,6 +442,38 @@ describe("the hot-update CLI", () => {
     expect(logs.join("\n")).toMatch(/missing files\/[0-9a-f]{64}\.js \(remoteEntry\.js\)/);
     await expect(main([...verify, "--files-dir", ".."], log, log)).rejects.toThrow(/is not a plain folder name/);
     await expect(main(["build-app", "--files-dir", "bundle"], log, log)).rejects.toThrow(/is for build and verify/);
+  });
+
+  it("builds, publishes and verifies with --readable-names and --channel-in-files", async () => {
+    const dir = tempDir();
+    const logs: string[] = [];
+    const log = (s: string) => logs.push(s);
+    const key = testKey("k1");
+    const out = join(dir, "rel");
+    fakeDist(join(dir, "dist"), "2.0.0");
+    writeTree(dir, { "k1.json": JSON.stringify({ keyId: "k1", jwk: key.publicKey }), "k1.pem": key.privateKey });
+    const sign = ["--key-id", "k1", "--key-file", join(dir, "k1.pem")];
+    const at = ["--out", out, "--files-dir", "static", "--channel-in-files"];
+    const build = ["build", "--dir", join(dir, "dist"), ...at, "--version", "2.0.0", "--readable-names"];
+    expect(await main([...build, "--channel", "beta", ...sign], log, log)).toBe(0);
+    expect(await main(["publish", ...at, "--channel", "production", "--version", "2.0.0", ...sign], log, log)).toBe(0);
+    expect(readdirSync(out).sort()).toEqual(["static", "versions"]);
+    const files = readdirSync(join(out, "static"));
+    expect(files).toEqual(expect.arrayContaining(["beta.json", "production.json"]));
+    const entry = files.find((f) => /^remoteEntry-[0-9a-f]{8}\.js$/.test(f))!;
+    const verify = ["verify", ...at, "--channel", "production", "--public-key", join(dir, "k1.json")];
+    expect(await main(verify, log, log)).toBe(0);
+    writeTree(out, { [`static/${entry}`]: "changed" });
+    expect(await main(verify, log, log)).toBe(1);
+    expect(logs.join("\n")).toContain(`static/${entry} (remoteEntry.js) does not match the manifest`);
+    rmSync(join(out, "static", entry));
+    expect(await main(verify, log, log)).toBe(1);
+    expect(logs.join("\n")).toContain(`missing static/${entry} (remoteEntry.js)`);
+    for (const [command, flag] of [
+      ["publish", "--readable-names"],
+      ["build-app", "--channel-in-files"],
+    ])
+      await expect(main([command, flag], log, log)).rejects.toThrow(`${flag} is for`);
   });
 
   it("refuses to sign without a private key", async () => {

@@ -37,8 +37,13 @@ export type Link =
 export interface ReleaseFile {
   /** Its path in the built mini app, relative, with `/` (`remoteEntry.js`, `assets/entry-x1y2.js`). */
   path: string;
-  /** SHA-256 of its bytes, lowercase hex. Also its name on the CDN: `files/<sha256><ext>`. */
+  /** SHA-256 of its bytes, lowercase hex. Also its name on the CDN, when it has no `name`: `files/<sha256><ext>`. */
   sha256: string;
+  /**
+   * Its name on the CDN, under `files/`, when it is not that of its SHA-256 (a mini app built with
+   * `readableNames`): a plain file name. The checks and the store go by `sha256` all the same.
+   */
+  name?: string;
   /** Its size in bytes. */
   size: number;
   /** Its MIME type (`text/javascript`, `text/css`, `image/png`, ...). */

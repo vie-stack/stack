@@ -2,6 +2,7 @@ import { createInstance } from "@module-federation/runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMicroHost } from "@js-stack/micro";
 import { createHotUpdate, type HotUpdateOptions, type HotUpdateStatus } from "@js-stack/hot-update";
+import { goBackToBuiltin } from "@js-stack/hot-update/builtin";
 import { jsCrypto } from "@js-stack/hot-update/js-crypto";
 import { fakeModules, fakeTv, oldFetch, releaseSetup, until } from "./fixtures";
 
@@ -146,7 +147,7 @@ describe("createHotUpdate", () => {
     const missing = { state: "error", error: { code: "DOWNLOAD_FAILED" } };
     expect(await first.updates.check()).toMatchObject(missing);
     expect(await tv.store().getState("hello")).toMatchObject({ bad: [], pending: null });
-    expect(await tv.store().releases()).toEqual([]);
+    expect(await tv.store().getRelease("hello", "2.0.0")).toMatchObject({ partial: true });
 
     // With the right name it is taken; a kept version then runs also when neither folder has the name.
     expect(await launch(setup, tv).updates.check()).toEqual({ state: "ready", version: "2.0.0" });
@@ -533,6 +534,120 @@ describe("createHotUpdate", () => {
       (f: { sha256: string }) => f.sha256,
     );
     expect((await store.files()).sort()).toEqual([...new Set<string>(used)].sort());
+  });
+
+  describe("a download that is cut", () => {
+    const cut = (setup: ReturnType<typeof releaseSetup>) => ({
+      read: async (url: string) => {
+        if (url.startsWith(setup.cdnUrl) && url.endsWith(".css")) throw new Error("cut");
+        return setup.read(url);
+      },
+    });
+    const fetched = (setup: ReturnType<typeof releaseSetup>) =>
+      setup.reads.filter((u) => u.startsWith(setup.cdnUrl + "files/")).map((u) => u.replace(/.*\//, ""));
+
+    /** A TV that runs 2.0.0, and has all of 3.0.0 but its style sheet. */
+    async function interrupted() {
+      const setup = releaseSetup();
+      const tv = fakeTv();
+      setup.publish("2.0.0");
+      await launch(setup, tv).updates.check();
+      setup.publish("3.0.0");
+      const l = launch(setup, tv, cut(setup));
+      expect(await l.version()).toBe("2.0.0");
+      expect(await l.updates.check()).toMatchObject({ state: "error", error: { code: "DOWNLOAD_FAILED" } });
+      await l.updates.markReady();
+      return { setup, tv };
+    }
+
+    it("goes on at the next check, also after the running version is ready and a launch without a network", async () => {
+      const { setup, tv } = await interrupted();
+      setup.setOffline(true);
+      const offline = launch(setup, tv);
+      expect(await offline.version()).toBe("2.0.0");
+      expect(await offline.updates.check()).toMatchObject({ state: "error" });
+      await offline.updates.markReady();
+      setup.setOffline(false);
+
+      const kept = await tv.store().files();
+      setup.reads.length = 0;
+      const next = launch(setup, tv);
+      expect(await next.version()).toBe("2.0.0");
+      expect(await next.updates.check()).toEqual({ state: "ready", version: "3.0.0" });
+      // The style sheet, and what was not asked for yet when it failed.
+      const files = fetched(setup);
+      expect(files.some((f) => f.endsWith(".css"))).toBe(true);
+      expect(files.length).toBeLessThan(4);
+      expect(files.filter((f) => kept.includes(f.split(".")[0]))).toEqual([]);
+      const last = launch(setup, tv);
+      expect(await last.version()).toBe("3.0.0");
+      await last.updates.markReady();
+      expect(await tv.store().releases()).toEqual([{ app: "hello", version: "3.0.0" }]);
+      expect(await tv.store().getState("hello")).toMatchObject({ partial: null, bad: [] });
+    });
+
+    it("is never run, and goes when the channel names another version or the app goes back to the built-in one", async () => {
+      for (const how of ["other", "kill", "builtin", "store update"]) {
+        const { setup, tv } = await interrupted();
+        const l = launch(setup, tv);
+        if (how === "store update") setup.pack("3.0.0");
+        else expect(await l.version()).toBe("2.0.0");
+        if (how === "other") {
+          setup.publish("4.0.0");
+          expect(await l.updates.check()).toEqual({ state: "ready", version: "4.0.0" });
+        } else if (how === "kill") {
+          setup.publish("3.0.0", "production", { killSwitch: true });
+          expect(await l.updates.check()).toEqual({ state: "killed" });
+          await l.updates.markReady();
+        } else if (how === "builtin") await goBackToBuiltin(l.updates);
+        else {
+          expect(await l.version()).toBe("3.0.0");
+          await until(async () => !(await tv.store().files()).length);
+        }
+        const versions = (await tv.store().releases()).map((r) => r.version);
+        expect(versions).not.toContain("3.0.0");
+        const used = new Set<string>();
+        for (const v of versions)
+          for (const f of JSON.parse(JSON.parse((await tv.store().getRelease("hello", v))!.manifest).payload).files)
+            used.add(f.sha256);
+        expect((await tv.store().files()).sort()).toEqual([...used].sort());
+      }
+    });
+
+    it("is not cleaned up by another mini app", async () => {
+      const { setup, tv } = await interrupted();
+      const before = await tv.store().files();
+      const other = createHotUpdate({
+        app: "other",
+        url: setup.cdnUrl,
+        builtin: setup.builtinUrl,
+        publicKeys: setup.key.publicKeys,
+        shellVersion: "1.0.0",
+        checkOnStart: false,
+        store: tv.store(),
+        read: setup.read,
+      });
+      await other.edit(() => {});
+      expect((await tv.store().files()).sort()).toEqual(before.sort());
+    });
+  });
+
+  it("reads the files of the stored version at the same time", async () => {
+    const setup = releaseSetup();
+    const tv = fakeTv();
+    setup.publish("2.0.0");
+    await launch(setup, tv).updates.check();
+    const store = tv.store();
+    let now = 0;
+    let most = 0;
+    const getFile = async (sha256: string) => {
+      most = Math.max(most, ++now);
+      await new Promise((r) => setTimeout(r, 5));
+      now--;
+      return tv.store().getFile(sha256);
+    };
+    expect(await launch(setup, tv, { store: { ...store, getFile } }).version()).toBe("2.0.0");
+    expect(most).toBe(6);
   });
 
   it("does not delete files a running check has just downloaded (markReady during a check)", async () => {

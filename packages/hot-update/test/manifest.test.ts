@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { HotUpdateError, MANIFEST_FORMAT, verifyManifest, webCrypto, type ChannelRelease } from "@js-stack/hot-update";
+import {
+  HotUpdateError,
+  MANIFEST_FORMAT,
+  storedName,
+  verifyManifest,
+  webCrypto,
+  type ChannelRelease,
+} from "@js-stack/hot-update";
 import { jsCrypto } from "@js-stack/hot-update/js-crypto";
 import { signPayload } from "@js-stack/hot-update/node";
 import { testKey } from "./fixtures";
@@ -53,6 +60,46 @@ describe("verifyManifest", () => {
 
   it("works with the JavaScript crypto too", async () => {
     expect((await verifyManifest(signed(release()), { ...opts, crypto: jsCrypto })).version).toBe("2.0.0");
+  });
+
+  it("takes the names of the files, and refuses one that is no plain file name or stands for two contents", async () => {
+    const [a, b] = release().files;
+    const named = (x?: string, y?: string, over = {}) =>
+      signed(
+        release({
+          files: [
+            { ...a, name: x },
+            { ...b, ...over, name: y },
+          ],
+        }),
+      );
+    const r = await verifyManifest(named("mf-manifest-1f0c2a9b.json", "hls-3aY0_cgp.js"), opts);
+    expect(r.files.map(storedName)).toEqual(["mf-manifest-1f0c2a9b.json", "hls-3aY0_cgp.js"]);
+    expect((await verifyManifest(named("a.js"), opts)).files.map(storedName)).toEqual(["a.js", "b".repeat(64) + ".js"]);
+    // The same content may have one name twice.
+    expect((await verifyManifest(named("a.js", "a.js", { sha256: a.sha256 }), opts)).files).toHaveLength(2);
+    const bad = [
+      "",
+      ".",
+      "..",
+      "a/b.js",
+      "/a.js",
+      "a\\b.js",
+      "../a.js",
+      "a..js",
+      ".a.js",
+      "a.js?x",
+      "a.js#x",
+      "%2e.js",
+    ];
+    for (const name of [...bad, "https://evil.test/a.js", "data:a", "c:a.js", "a b.js", "a.js\n", "é.js"])
+      await fails(named(undefined, name), "BAD_MANIFEST", /"remoteEntry\.js" has the name/);
+    for (const [x, y] of [
+      ["a.js", "a.js"],
+      ["A-1.js", "a-1.JS"],
+      ["b".repeat(64) + ".js", undefined],
+    ])
+      await fails(named(x, y), "BAD_MANIFEST", /two files have the name/);
   });
 
   it("refuses a payload changed after signing", async () => {

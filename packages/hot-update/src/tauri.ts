@@ -6,7 +6,7 @@ import { compareVersions, decideAppUpdate, type AppRollback, type NativeState } 
 import { webCrypto, type HotCrypto } from "./crypto";
 import { HotUpdateError } from "./errors";
 import { verifyAppManifest } from "./app-manifest";
-import { freshUrl, ignoresCacheOption, readChecked, storedName, type ReadUrl } from "./signed";
+import { freshUrl, hashName, ignoresCacheOption, readChecked, type ReadUrl } from "./signed";
 import type { AppChannelRelease, PublicKeyJwk } from "./signed-types";
 
 export { compareVersions, decideAppUpdate } from "./app-select";
@@ -286,7 +286,7 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
           let bytes: Uint8Array;
           try {
             const file = f;
-            bytes = await readChecked(read, url + "files/" + storedName(f), async (data) => {
+            bytes = await readChecked(read, url + "files/" + hashName(f), async (data) => {
               if (data.length !== file.size || (await crypto!.sha256(data)) !== file.sha256)
                 throw err("BAD_FILE", `${file.path} of ${version} does not match its SHA-256 in the signed manifest.`);
             });

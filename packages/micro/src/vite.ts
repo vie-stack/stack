@@ -4,7 +4,8 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { federation, type ModuleFederationOptions } from "@module-federation/vite";
 import { transformWithOxc } from "vite";
-import { writeClassic } from "./node/classic";
+import { settleClassic, writeClassic } from "./node/classic";
+import { librariesGroup, type SplitOptions } from "./node/split";
 
 /** The JavaScript target of the TV preset: Chromium 68, the engine of older webOS and Tizen TVs. */
 export const TV_TARGET = "chrome68";
@@ -28,6 +29,8 @@ export const TV_SINGLETONS = ["@solidtv/solid", "@solidtv/renderer", "@tv-ui/*"]
  * polyfills it needs too (`WEBOS4_POLYFILLS`), and each output one classic script (`classic`).
  */
 export type MicroPreset = "tv" | "webos4";
+
+export type { SplitOptions } from "./node/split";
 
 type SharedConfig = Exclude<NonNullable<ModuleFederationOptions["shared"]>, string[]>;
 
@@ -115,6 +118,14 @@ export interface MicroFederationOptions extends ModuleFederationOptions {
    * Only `vite build` does so. Default `false`, and `true` with `preset: "webos4"`.
    */
   classic?: boolean;
+  /**
+   * With `classic`, for a mini app: keep its chunks as files of their own, each a plain script, in place of one
+   * script. `remoteEntry.js` is then a small one that loads them, `import()` loads what it names when it is called,
+   * and the packages of `node_modules` are apart from the mini app's code, so an update of that code leaves
+   * their file as it is. Vite's `build.rolldownOptions.output.codeSplitting.groups` choose other files.
+   * `@js-stack/hot-update` updates either kind. Default `false`: one script.
+   */
+  split?: boolean | SplitOptions;
 }
 
 /**
@@ -134,13 +145,16 @@ export interface MicroFederationOptions extends ModuleFederationOptions {
  * ```
  */
 export function microFederation(options: MicroFederationOptions): any[] {
-  const { preset, singletons, root, buildTarget, polyfills, classic, shared, ...mf } = options;
+  const { preset, singletons, root, buildTarget, polyfills, classic, split, shared, ...mf } = options;
   const webos4 = preset === "webos4";
   const defaults = sharedSingletons({ root, singletons: singletonList(preset, singletons) });
   const own = Array.isArray(shared) ? Object.fromEntries(shared.map((name) => [name, {}])) : shared;
   const target = buildTarget !== undefined ? buildTarget : webos4 ? WEBOS4_TARGET : preset ? TV_TARGET : false;
   const withPolyfills = polyfills !== undefined ? polyfills : !!preset;
   const asClassic = classic !== undefined ? classic : webos4;
+  const exposes = !!mf.exposes && Object.keys(mf.exposes).length > 0;
+  if (split && !(asClassic && exposes))
+    throw new Error(`split is for a mini app (with exposes) built as plain scripts (classic, or preset: "webos4").`);
   let resolvedTarget: unknown = target;
   const build = {
     name: "js-stack-micro:build",
@@ -174,24 +188,53 @@ export function microFederation(options: MicroFederationOptions): any[] {
       }
     },
   };
+  // The chunks have no hash in their names yet: `splitRemote` gives each file the hash of what is in it.
+  let libraries: ReturnType<typeof librariesGroup> | undefined;
+  const splitOutput = (assets: string, root: string) => ({
+    entryFileNames: `${assets}/[name].js`,
+    chunkFileNames: `${assets}/[name].js`,
+    minifyInternalExports: false,
+    codeSplitting: {
+      groups: [(libraries = librariesGroup(split === true ? {} : (split as SplitOptions), root)).group],
+    },
+  });
   let resolved: { build: { target: never; minify: never; write: boolean } } | undefined;
+  let written: { dir: string; files: Record<string, string>; entry: string } | undefined;
   // After every other plugin has written its files: it bundles what is in the output folder.
   const scripts = {
     name: "js-stack-micro:classic",
     apply: "build" as const,
     enforce: "post" as const,
-    config(config: { build?: { modulePreload?: unknown; cssCodeSplit?: unknown } }) {
+    config(config: { build?: { cssCodeSplit?: unknown; assetsDir?: string }; root?: string }) {
       const own = config.build || {};
-      // There is no chunk left to preload, nor to load a style sheet with.
+      // There is no chunk left to preload, nor to load a style sheet with. The federation plugin has set its own
+      // `modulePreload` before, which this one replaces.
+      const modulePreload = {
+        polyfill: false,
+        resolveDependencies: (_: string, deps: string[]) => deps.filter((d) => !d.endsWith(".js")),
+      };
       return {
         build: {
-          ...(own.modulePreload === undefined ? { modulePreload: false } : {}),
+          modulePreload,
           ...(own.cssCodeSplit === undefined ? { cssCodeSplit: false } : {}),
+          ...(split
+            ? { rolldownOptions: { output: splitOutput(own.assetsDir || "assets", config.root || process.cwd()) } }
+            : {}),
         },
       };
     },
-    configResolved(config: typeof resolved) {
+    configResolved(config: NonNullable<typeof resolved> & { build: { rolldownOptions?: { output?: unknown } } }) {
       resolved = config;
+      const { output } = config.build.rolldownOptions || {};
+      for (const o of (Array.isArray(output) ? output : [output]) as ({ format?: string } | undefined)[])
+        if (o && (o.format === "iife" || o.format === "umd"))
+          throw new Error(
+            `output.format is "${o.format}", set by the Vite config or by a plugin that builds for old browsers. Turn ` +
+              `that off there (in a plugin, its option for one classic script): plain scripts are made of the ES modules.`,
+          );
+    },
+    buildEnd(this: Parameters<NonNullable<typeof libraries>["read"]>[0], error?: Error) {
+      if (libraries && !error) libraries.read(this);
     },
     writeBundle: {
       order: "post" as const,
@@ -199,15 +242,25 @@ export function microFederation(options: MicroFederationOptions): any[] {
       async handler(output: { dir?: string }, bundle: Record<string, { type: string }>) {
         const names = Object.keys(bundle);
         const file = mf.filename || "remoteEntry.js";
-        await writeClassic({
+        const files = await writeClassic({
           dir: output.dir!,
           target: resolved!.build.target,
           minify: resolved!.build.minify,
           chunks: names.filter((n) => bundle[n].type === "chunk"),
           pages: names.filter((n) => n.endsWith(".html")),
           manifests: names.filter((n) => /(^|\/)mf-(manifest|stats)\.json$/.test(n)),
-          ...(mf.exposes && Object.keys(mf.exposes).length ? { remote: { file, global: mf.name } } : {}),
+          split: !!split,
+          ...(exposes ? { remote: { file, global: mf.name } } : {}),
         });
+        written = exposes ? { dir: output.dir!, files, entry: file } : undefined;
+      },
+    },
+    closeBundle: {
+      order: "post" as const,
+      sequential: true,
+      handler() {
+        if (written) settleClassic(written.dir, written.files, written.entry);
+        written = undefined;
       },
     },
   };
