@@ -27,6 +27,10 @@
     "min": 5553,
     "gzip": 2601
   },
+  "plain-player-native-hls": {
+    "min": 5974,
+    "gzip": 2792
+  },
   "plain-player-shaka": {
     "min": 6602,
     "gzip": 3049

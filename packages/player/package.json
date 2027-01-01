@@ -2,7 +2,7 @@
   "name": "@js-stack/player",
   "version": "0.0.0",
   "license": "AGPL-3.0-only",
-  "description": "A small video player API over the official YouTube and TikTok embed players and the <video> element (MP4, HLS, DASH and DRM, with hls.js and Shaka Player loaded from a CDN), with Google IMA ads: play, pause, seek, mute, volume, events, opt-in providers loaded on first use, and no focus trap for TV remotes.",
+  "description": "A small video player API over the official YouTube and TikTok embed players and the <video> element (MP4, HLS, DASH and DRM, with hls.js and Shaka Player loaded from a CDN, or the platform's own HLS player), with Google IMA ads: play, pause, seek, mute, volume, events, opt-in providers loaded on first use, and no focus trap for TV remotes.",
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -30,6 +30,10 @@
     "./hls": {
       "types": "./dist/hls.d.ts",
       "import": "./dist/hls.js"
+    },
+    "./native-hls": {
+      "types": "./dist/native-hls.d.ts",
+      "import": "./dist/native-hls.js"
     },
     "./shaka": {
       "types": "./dist/shaka.d.ts",

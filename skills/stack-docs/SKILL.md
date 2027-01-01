@@ -54,7 +54,7 @@ builds, Android signing from the environment, runs on emulators, simulators and 
 plugins of `@vie-stack/native` with their API and platforms, the example, limits).
 
 player (`/player/`): `index` (what it is, install, a YouTube and a TikTok example, remote keys,
-the capability table, old engines and limits), `streams` (mp4, hls, shaka with DRM) and `ads`
+the capability table, old engines and limits), `streams` (mp4, hls, native-hls, shaka with DRM) and `ads`
 (IMA: options, breaks, ad errors, what IMA does on a TV), linking to the package README for the
 full reference.
 

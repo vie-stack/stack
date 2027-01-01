@@ -32,8 +32,8 @@ and gzips it.
   `plain-host` nothing of hot-update, `plain-renderer` nothing of focus, `plain-focus` nothing of
   the renderer. `plain-api` (the `@js-stack/api` client alone) holds nothing of micro or
   hot-update, and the other plain apps nothing of api. `plain-player-<provider>` (youtube, tiktok, mp4,
-  hls, shaka) is `@js-stack/player` with one plugin (`createPlayer(el).use(<provider>()).load(...)`): it holds no other provider's module and no
-  `ima.js` (only mp4, hls and shaka hold `video.js`), nothing of the other packages, and the other
+  hls, native-hls, shaka) is `@js-stack/player` with one plugin (`createPlayer(el).use(<provider>()).load(...)`): it holds no other provider's module and no
+  `ima.js` (only mp4, hls, native-hls and shaka hold `video.js`), nothing of the other packages, and the other
   plain apps nothing of the player. Only hls and shaka hold `script.js` (the script loader);
   hls.js, Shaka Player and the IMA SDK load from a URL at run time and are in no bundle. `plain-hot-update` is the host with
   `createHotUpdate`; `plain-renderer` a renderer with a few nodes; `plain-focus` the focus engine

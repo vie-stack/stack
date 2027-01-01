@@ -1,4 +1,4 @@
-// The `<video>` element under the mp4, hls and shaka providers. Not an entry point: those
+// The `<video>` element under the mp4, hls, native-hls and shaka providers. Not an entry point: those
 // subpaths import it, the root entry does not.
 import { PlayerError } from "./errors";
 import type { PlayerErrorCode } from "./errors";
@@ -14,7 +14,8 @@ export type Attach = (
   fail: (code: PlayerErrorCode, why: string, detail?: unknown) => void,
 ) => (() => void) | void | Promise<(() => void) | void>;
 
-const MEDIA_ERRORS: Record<number, [PlayerErrorCode, string]> = {
+/** What each `MediaError.code` is reported as. */
+export const MEDIA_ERRORS: Record<number, [PlayerErrorCode, string]> = {
   1: ["playback", "was aborted"],
   2: ["load", "failed to download (network error)"],
   3: ["playback", "could not be decoded"],

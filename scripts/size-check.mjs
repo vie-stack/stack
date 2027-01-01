@@ -10,7 +10,7 @@
 //   plain-remote (a mini app's entry) must not contain the host side either. plain-api (the fetch
 //   client alone) must hold nothing of micro or hot-update, and the other plain apps nothing of api.
 //   plain-renderer holds nothing of focus, and plain-focus nothing of the renderer.
-//   Each plain-player-<provider> (youtube, tiktok, mp4, hls, shaka) holds no module of another
+//   Each plain-player-<provider> (youtube, tiktok, mp4, hls, native-hls, shaka) holds no module of another
 //   provider nor of ads (./ima), only the <video> ones hold the <video> base, and only hls and
 //   shaka the script loader; the player apps
 //   hold nothing of the other packages, and the other apps nothing of the player. hls.js, Shaka
@@ -53,11 +53,11 @@ const NOISE = 0.01;
 const EXTERNAL = /^(solid-js|@solidjs|@module-federation|@tanstack)(\/|$)/;
 // A module of another player provider (or of ads, the <video> base or the script loader) than `provider`'s own.
 const playerLeak = (provider, m) => {
-  const hit = /\/player\/dist\/(youtube|tiktok|mp4|hls|shaka|ima|video|script)\.js$/.exec(m);
+  const hit = /\/player\/dist\/(youtube|tiktok|mp4|hls|native-hls|shaka|ima|video|script)\.js$/.exec(m);
   return (
     !!hit &&
     hit[1] !== provider &&
-    !(hit[1] === "video" && /^(mp4|hls|shaka)$/.test(provider)) &&
+    !(hit[1] === "video" && /^(mp4|hls|native-hls|shaka)$/.test(provider)) &&
     !(hit[1] === "script" && /^(hls|shaka)$/.test(provider))
   );
 };

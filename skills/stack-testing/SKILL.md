@@ -154,6 +154,8 @@ is a devDependency of `packages/player`). Nothing loads from the network:
   test fires the video's events itself (`loadedmetadata`, `playing`, `ended`, ...), defining
   `duration` and `error` on the element. Await a `setTimeout(0)` (or `vi.waitFor`) for the
   attach step, which runs after the library's promise.
+- `native-hls.test.ts`: `nativeHls()`. A spy on `navigator.userAgent` makes the page a webOS TV; the test fires
+  `error` on the `<source>` itself and compares the error with the one of a failed `video.src`.
 - `ima.test.ts`: `window.google.ima` is `fakeIma()` (loader and manager whose listeners the test
   calls: `loaded()`, `state.manager.<type>()`, `state.loader.adError(...)`). The SDK loader test
   runs first with `document.head.appendChild` mocked. Every ad error case asserts the content's
