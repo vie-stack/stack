@@ -16,7 +16,8 @@ CDN at run time.
   platform's own iframe, under its terms: no stream extraction, no download.
 - **Your own streams** play in a `<video>`: progressive files (`./mp4`), HLS with hls.js (the
   browser's native HLS only where there is no Media Source, as on iOS Safari) (`./hls`), DASH and
-  HLS with Shaka Player, DRM included (`./shaka`).
+  HLS with Shaka Player, DRM included (`./shaka`). Where you choose it, HLS plays with the platform's
+  own player instead (`./native-hls`), on LG webOS TVs with a start bitrate.
 - **Ads**: the `ima()` plugin (`./ima`) puts VAST/VMAP ads from the Google IMA SDK (loaded from
   Google at run time) over whichever `<video>` plugin plays the source. A failed ad never stops the
   content.
@@ -34,12 +35,13 @@ CDN at run time.
 | `@js-stack/player/tiktok`             | about 2.7 KB                   | TikTok's embed page                                                  |
 | `@js-stack/player/mp4`                | about 2.6 KB                   | nothing                                                              |
 | `@js-stack/player/hls`                | about 3.1 KB                   | hls.js from jsDelivr (about 185 KB gzip; not at all with native HLS) |
+| `@js-stack/player/native-hls`         | about 2.8 KB                   | nothing                                                              |
 | `@js-stack/player/shaka`              | about 3.0 KB                   | Shaka Player from jsDelivr (about 290 KB gzip; 210 KB DASH-only)     |
 | `@js-stack/player/ima` (with a video) | about 1.7 KB more              | the IMA SDK (`imasdk.googleapis.com`, Google's)                      |
 
 `pnpm size` in this repository measures the package's numbers (`plain-player-youtube`,
-`plain-player-tiktok`, `plain-player-mp4`, `plain-player-hls`, `plain-player-shaka`,
-`player-ima`).
+`plain-player-tiktok`, `plain-player-mp4`, `plain-player-hls`, `plain-player-native-hls`,
+`plain-player-shaka`, `player-ima`).
 
 ### Libraries from a CDN {#libraries}
 
@@ -164,7 +166,34 @@ const drm = shaka({
 createPlayer(element).use(drm).load("https://cdn.example.com/movie.mpd");
 ```
 
-Ads with the IMA SDK, over whichever of the three (`mp4`, `hls`, `shaka`) plays the source:
+### The platform's own HLS player {#native-hls}
+
+`hls()` plays with hls.js wherever there is Media Source, TVs included. `nativeHls()` plays the same
+URLs with the `<video>` alone, and loads no library. Choose one per platform, here the TV's own
+player on LG webOS and hls.js elsewhere:
+
+```js
+import { createPlayer } from "@js-stack/player";
+import { hls } from "@js-stack/player/hls";
+import { isWebOS, nativeHls } from "@js-stack/player/native-hls";
+
+createPlayer(element, { autoplay: true })
+  .use(isWebOS() ? nativeHls({ startBitrate: 2240000 }) : hls())
+  .load("https://cdn.example.com/live/master.m3u8");
+```
+
+- Both plugins are named `hls`: a `{ provider: "hls", id }` source and the `provider` of an error are
+  the same with either, and with both in use the one added last plays.
+- `startBitrate` (bits per second) is the bitrate the stream starts at on **LG webOS TVs** (3.0 and
+  later, [LG's `bps.start`](https://webostv.developer.lge.com/develop/guides/mediaoption-parameter)).
+  webOS takes it only from the type of a `<source>` element, so the stream is then loaded through one
+  in place of `video.src`. Without it, and on other platforms, the stream is the `src` of the video
+  and the option does nothing.
+- A stream that fails to load gives the same `error` (code `load`) both ways. With a `<source>` the
+  browser has no `MediaError`, so `detail` is the element's `error` event.
+- `isWebOS()` is whether the user agent is an LG webOS TV's. Any condition of your own works as well.
+
+Ads with the IMA SDK, over whichever `<video>` plugin (`mp4`, `hls`, `nativeHls`, `shaka`) plays the source:
 
 ```js
 import { ima } from "@js-stack/player/ima";
@@ -210,8 +239,8 @@ quick presses of right go 30 seconds forward.
 ## Plugins and sources {#plugins}
 
 - `player.use(plugin)` adds a plugin and returns the player. A plugin is a factory call from its
-  subpath: the video plugins `youtube()`, `tiktok()`, `mp4()`, `hls(options?)` and
-  `shaka(options?)`, and the ads plugin `ima(options)`. A plugin with the same name as one in use
+  subpath: the video plugins `youtube()`, `tiktok()`, `mp4()`, `hls(options?)`,
+  `nativeHls(options?)` and `shaka(options?)`, and the ads plugin `ima(options)`. A plugin with the same name as one in use
   replaces it (`use(hls({ url }))` after `use(hls())`).
 - `player.load(source)` plays a source, `{ provider, id }` or a URL, and returns the player. The
   first video plugin added that reads a URL plays it (add `shaka()` before `hls()` to play HLS with
@@ -299,6 +328,10 @@ seek, mute, `setVolume`, `timeupdate` (the element's event), `ended`, `start`, `
 | DRM       | no                                                             | with hls.js: its `drmSystems` / `emeEnabled` config; native: the platform's                                     | Widevine, PlayReady, FairPlay, ClearKey: `config.drm`                            |
 | errors    | media errors: `load` (network, not found), `playback` (decode) | fatal hls.js errors: `load` (network), `drm` (key system), `playback` (media, after one recovery)               | critical Shaka errors: `load` (network), `drm`, `playback`                       |
 | live      | -                                                              | yes (`duration` is 0 while infinite)                                                                            | yes (`duration` is 0 while infinite)                                             |
+
+`nativeHls({ startBitrate })` (`./native-hls`) reads `.m3u8` too, loads nothing, and leaves DRM and
+live to the platform's player; its errors are the media errors of MP4 (see
+[above](#native-hls)).
 
 A video plugin is an object (`PlayerProvider`: `name`, `label`, `capabilities`, `parse`, `mount`)
 and an ads plugin one that wraps it (`PlayerWrapper`: `name`, `wrap(provider)`); another site with
@@ -399,6 +432,11 @@ Keep the focus on your own element (a close button, the page) and map keys as ab
   missing MP4 (an `ad` error and a `load` error; the content plays after the ad error).
 - Desktop Chrome with hls.js and Shaka Player loaded from jsDelivr: two players at once add one
   script tag; a self-hosted `url` loads from the page's server; a missing `url` gives `load`.
+- Unit tests of `nativeHls()` with a webOS user agent: the `<source>` and its type, `video.src`
+  elsewhere, a failed `<source>` against a failed `video.src`, its removal on a new load and destroy.
+- Desktop Chrome (headless, current version) with a webOS user agent: a missing stream in the
+  `<source>` of `nativeHls()` gives one `load` error, the same as in `video.src`. The start bitrate itself is
+  not tested on a TV here.
 - The built files pass `pnpm legacy` (Chromium 68 syntax and built-ins).
 
 ## Old TV engines and limits
@@ -418,7 +456,10 @@ Keep the focus on your own element (a close button, the page) and map keys as ab
   browsers block it unless `muted`.
 - **hls.js and Shaka Player are not ours either**: check that the versions you load support
   your oldest TV (Shaka tests Tizen and webOS; hls.js needs Media Source Extensions). `hls` uses
-  hls.js wherever there is Media Source, TVs included, and the engine's own HLS only without it.
+  hls.js wherever there is Media Source, TVs included, and the engine's own HLS only without it;
+  `nativeHls` always uses the engine's own.
+- **`native-hls` and the core use nothing newer than Chrome 53** (webOS 4), and their built files hold no
+  newer syntax; that engine has no ES modules, so your app's build must bundle them as a classic script.
 - **IMA on TVs is not tested here**; see "On TVs" under Ads.
 - One player per element. To change video, `load` the next source.
 - No framework binding yet: a Solid component can be a later subpath (`./solid`, with `solid-js`

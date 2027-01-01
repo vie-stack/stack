@@ -1,6 +1,6 @@
 ---
 name: stack-player
-description: Work on @js-stack/player (packages/player) - createPlayer, its plugins (player.use) and sources (player.load), the command queue, events and remote-key methods (toggle, seekBy), focus given back from the embed iframe, the YouTube provider (IFrame Player API, loadYouTubeApi, playerVars, error codes) and the TikTok provider (tiktok.com/player/v1 iframe, postMessage commands and events, error codes), the <video> providers (mp4, hls with hls.js and native HLS only without MediaSource, shaka with DRM config) and IMA ads (the ima() plugin, loadImaSdk, ad events, ad error fallback), the capability table, adding a provider or a framework binding. Use when changing or debugging any of these, or when asked how an app should play YouTube or TikTok videos, MP4/HLS/DASH streams or ads with this package.
+description: Work on @js-stack/player (packages/player) - createPlayer, its plugins (player.use) and sources (player.load), the command queue, events and remote-key methods (toggle, seekBy), focus given back from the embed iframe, the YouTube provider (IFrame Player API, loadYouTubeApi, playerVars, error codes) and the TikTok provider (tiktok.com/player/v1 iframe, postMessage commands and events, error codes), the <video> providers (mp4, hls with hls.js and native HLS only without MediaSource, native-hls with the platform's own player and a start bitrate on webOS, shaka with DRM config) and IMA ads (the ima() plugin, loadImaSdk, ad events, ad error fallback), the capability table, adding a provider or a framework binding. Use when changing or debugging any of these, or when asked how an app should play YouTube or TikTok videos, MP4/HLS/DASH streams or ads with this package.
 ---
 
 # @js-stack/player
@@ -10,20 +10,21 @@ TVs: that is why its scope is `@js-stack`.
 
 ## Layout
 
-| File             | What it holds                                                                                                                                  |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/index.ts`   | The root entry: re-exports only, imports no provider.                                                                                          |
-| `src/player.ts`  | `createPlayer` (options, `use`, `load`, queue until ready, state, time, events, focus return) and `resolveSource`.                             |
-| `src/types.ts`   | Types only: `PlayerOptions`, `Player`, `PlayerEvents`, `PlayerPlugin`, `PlayerProvider`, `PlayerWrapper`, `ProviderContext`, `ProviderPlayer`. |
-| `src/errors.ts`  | `PlayerError`, `PlayerErrorCode`, `isPlayerError`.                                                                                             |
-| `src/youtube.ts` | `@js-stack/player/youtube`: `youtube()`, `loadYouTubeApi`, `YOUTUBE_API_URL`.                                                                  |
-| `src/tiktok.ts`  | `@js-stack/player/tiktok`: `tiktok()`, `TIKTOK_ORIGIN`.                                                                                        |
-| `src/video.ts`   | Not an entry: `videoProvider` (the `<video>`, its events, media errors, destroy) and `urlWith` for the three below.                            |
-| `src/mp4.ts`     | `@js-stack/player/mp4`: `mp4()` (sets `src`).                                                                                                  |
-| `src/hls.ts`     | `@js-stack/player/hls`: `hls(options?)`, `loadHlsJs`, `HLS_JS_URL` (hls.js; native HLS only without MediaSource; fatal errors mapped).         |
-| `src/shaka.ts`   | `@js-stack/player/shaka`: `shaka(options?)`, `loadShaka`, `SHAKA_URL` (polyfills once, `config` as is).                                        |
-| `src/script.ts`  | Not an entry: `loadScript` (one script tag per URL, global reused) for hls, shaka and ima.                                                     |
-| `src/ima.ts`     | `@js-stack/player/ima`: `ima(options)` (a `PlayerWrapper`: wraps whichever provider plays, at `load`), `loadImaSdk`, `IMA_SDK_URL`.            |
+| File                | What it holds                                                                                                                                                  |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/index.ts`      | The root entry: re-exports only, imports no provider.                                                                                                          |
+| `src/player.ts`     | `createPlayer` (options, `use`, `load`, queue until ready, state, time, events, focus return) and `resolveSource`.                                             |
+| `src/types.ts`      | Types only: `PlayerOptions`, `Player`, `PlayerEvents`, `PlayerPlugin`, `PlayerProvider`, `PlayerWrapper`, `ProviderContext`, `ProviderPlayer`.                 |
+| `src/errors.ts`     | `PlayerError`, `PlayerErrorCode`, `isPlayerError`.                                                                                                             |
+| `src/youtube.ts`    | `@js-stack/player/youtube`: `youtube()`, `loadYouTubeApi`, `YOUTUBE_API_URL`.                                                                                  |
+| `src/tiktok.ts`     | `@js-stack/player/tiktok`: `tiktok()`, `TIKTOK_ORIGIN`.                                                                                                        |
+| `src/video.ts`      | Not an entry: `videoProvider` (the `<video>`, its events, media errors, destroy) `MEDIA_ERRORS` and `urlWith` for the four below.                              |
+| `src/mp4.ts`        | `@js-stack/player/mp4`: `mp4()` (sets `src`).                                                                                                                  |
+| `src/hls.ts`        | `@js-stack/player/hls`: `hls(options?)`, `loadHlsJs`, `HLS_JS_URL` (hls.js; native HLS only without MediaSource; fatal errors mapped).                         |
+| `src/native-hls.ts` | `@js-stack/player/native-hls`: `nativeHls({ startBitrate })` (the `<video>`'s own HLS, always; on webOS with a start bitrate through a `<source>`), `isWebOS`. |
+| `src/shaka.ts`      | `@js-stack/player/shaka`: `shaka(options?)`, `loadShaka`, `SHAKA_URL` (polyfills once, `config` as is).                                                        |
+| `src/script.ts`     | Not an entry: `loadScript` (one script tag per URL, global reused) for hls, shaka and ima.                                                                     |
+| `src/ima.ts`        | `@js-stack/player/ima`: `ima(options)` (a `PlayerWrapper`: wraps whichever provider plays, at `load`), `loadImaSdk`, `IMA_SDK_URL`.                            |
 
 ## Rules
 
@@ -52,6 +53,12 @@ TVs: that is why its scope is `@js-stack`.
   never at import time or in `use`.
 - `hls()` uses hls.js wherever `window.MediaSource` (or `ManagedMediaSource`) exists, and the
   browser's own HLS only without it (iOS Safari) or when `Hls.isSupported()` is false.
+- `nativeHls()` is for apps that choose the platform's player (`use(isWebOS() ? nativeHls(...) : hls())`).
+  It has the name `hls` on purpose: sources and errors do not change with the platform, and `use`
+  replaces one with the other. It imports nothing of `hls.ts` and has no async function (Chrome 53).
+- webOS reads `mediaOption` (the start bitrate) only from the type of a `<source>`. A failed load is then an
+  `error` event of the `<source>`, which does not bubble, with `video.error` null: `nativeHls` listens
+  there and reports `MEDIA_ERRORS[4]`, what a failed `video.src` gives. Its cleanup removes both.
 - The core calls a provider's commands only after the provider called `ctx.ready(element)` (its
   iframe or `<video>`; the `<video>` ones on `loadedmetadata`); the core queues earlier calls. A
   provider reports through the context only (`ready`, `state`, `time`, `muted`, `error`, `ad`) and removes its iframe, listeners and timers in `destroy`.
@@ -90,7 +97,7 @@ a break must pause the content, and a broken tag must start it.
 
 ## Size
 
-`scripts/size/plain-player-{youtube,tiktok,mp4,hls,shaka}.ts` are the core with one provider
+`scripts/size/plain-player-{youtube,tiktok,mp4,hls,native-hls,shaka}.ts` are the core with one provider
 each. None may hold another provider's module, `ima.js`, or (youtube, tiktok) `video.js`
 (`playerLeak` in `size-check.mjs`). `player-ima.ts` is `use(mp4()).use(ima(...))`, measured over
 `plain-player-mp4`. Only hls and shaka hold `script.js`; the libraries are in no bundle. See
