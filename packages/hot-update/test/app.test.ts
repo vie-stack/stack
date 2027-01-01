@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { APP_MANIFEST_FORMAT, verifyAppManifest, webCrypto, type AppChannelRelease } from "@js-stack/hot-update";
 import { buildAppRelease, main, publicKeyOf, publishChannel, signPayload } from "@js-stack/hot-update/node";
 import {
@@ -11,7 +11,7 @@ import {
   type NativeBridge,
   type NativeState,
 } from "@js-stack/hot-update/tauri";
-import { tempDir, testKey, writeTree } from "./fixtures";
+import { oldFetch, tempDir, testKey, until, writeTree } from "./fixtures";
 
 const key = testKey("k1");
 const crypto = webCrypto()!;
@@ -194,7 +194,7 @@ async function setup(options: { version?: string; minShell?: string; native?: Pa
   const fetched: string[] = [];
   const read = async (url: string) => {
     fetched.push(url);
-    const path = url.replace("https://cdn.test/updates/", "");
+    const path = url.split("?")[0].replace("https://cdn.test/updates/", "");
     return new Uint8Array(readFileSync(join(out, path)));
   };
   const native = fakeNative(nativeState(options.native));
@@ -260,7 +260,7 @@ describe("createAppUpdate", () => {
     const statuses: AppUpdateStatus[] = [];
     const updates = createAppUpdate({ ...common(t, statuses), reload: () => reloads++ });
     const booted = updates.boot();
-    await new Promise((r) => setTimeout(r, 50));
+    await until(() => reloads > 0);
     expect(reloads).toBe(1);
     expect(t.native.calls).toEqual(["commit 1.2.0", "apply 1.2.0 now"]);
     expect(Object.keys(t.native.staged["1.2.0"]).sort()).toEqual(["assets/app.js", "index.html"]);
@@ -347,6 +347,32 @@ describe("createAppUpdate", () => {
     expect(reloads).toBe(0);
   });
 
+  it("asks past the cache for a file whose cached copy is damaged, and for the channel", async () => {
+    const t = await setup();
+    try {
+      let damage = true;
+      const cdn = oldFetch(async (url) => {
+        const bytes = await t.read(url);
+        if (damage && url.split("?")[0].endsWith(".js")) bytes[0] ^= 1;
+        return bytes;
+      });
+      vi.stubGlobal("fetch", cdn.fetch);
+      vi.stubGlobal("Request", cdn.Request);
+      const open = () => createAppUpdate({ ...common(t), read: undefined, reload: () => undefined });
+      const first = open();
+      await first.boot();
+      expect(first.status()).toMatchObject({ state: "error", error: { code: "BAD_FILE" } });
+      damage = false;
+      cdn.asked.length = 0;
+      await open().check();
+      expect(t.native.calls).toContain("commit 1.2.0");
+      expect(cdn.asked.filter((u) => u.includes(".js?fresh="))).toHaveLength(1);
+      expect(cdn.asked.filter((u) => u.includes("production.json?fresh="))).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("drops a bundle with a changed file only once the files on their way are in: none is left", async () => {
     const t = await setup();
     const read = async (url: string) => {
@@ -359,7 +385,8 @@ describe("createAppUpdate", () => {
     await updates.boot();
     expect(updates.status()).toMatchObject({ state: "error", error: { code: "BAD_FILE" } });
     await new Promise((r) => setTimeout(r, 80));
-    expect(t.fetched.filter((u) => u.includes("/files/"))).toHaveLength(2);
+    // The changed one twice: the second time past any cache.
+    expect(t.fetched.filter((u) => u.includes("/files/"))).toHaveLength(3);
     expect(t.native.calls).toEqual(["discard 1.2.0"]);
     expect(t.native.staged).toEqual({});
   });

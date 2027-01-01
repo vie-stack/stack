@@ -17,7 +17,12 @@ export interface ResolveContext {
   paths: Set<string>;
   /** The mini app's absolute public path when it was built with one (`http://.../`): specifiers under it are files too. */
   publicPath?: string;
+  /** The file is a plain script, not an ES module: the remote entry of a script release. */
+  script?: boolean;
 }
+
+/** What `@js-stack/micro/vite` writes for `import.meta` in a plain script (its `src/node/classic.ts`). */
+export const SCRIPT_META = "__jsStackMeta";
 
 interface Node {
   type: string;
@@ -30,15 +35,23 @@ interface Node {
  * Finds where a JavaScript (ES module) or CSS file of a release points at other files: static
  * and dynamic imports, `new URL(x, import.meta.url)`, `import.meta`, CSS `url()`. JavaScript is
  * parsed (acorn), not scanned, so strings and comments that look like imports are left alone.
+ * A plain script (`ctx.script`) has no `import.meta`: there it is `new URL(x, __jsStackMeta.url)`, as
+ * `@js-stack/micro/vite` writes it, and any `import()` is an error (it would load unverified code).
  */
 export function findLinks(path: string, text: string, ctx: ResolveContext): FoundLinks {
   if (/\.css$/i.test(path)) return cssLinks(path, text, ctx);
   const out: FoundLinks = { links: [], errors: [], warnings: [] };
   let ast: Node;
   try {
-    ast = parse(text, { ecmaVersion: "latest", sourceType: "module", allowHashBang: true }) as unknown as Node;
+    ast = parse(text, {
+      ecmaVersion: "latest",
+      sourceType: ctx.script ? "script" : "module",
+      allowHashBang: true,
+    }) as unknown as Node;
   } catch (error) {
-    out.errors.push(`${path}: not an ES module the CLI can parse (${(error as Error).message})`);
+    out.errors.push(
+      `${path}: not ${ctx.script ? "a plain script" : "an ES module"} the CLI can parse (${(error as Error).message})`,
+    );
     return out;
   }
   const target = (spec: string, kind: string, at: number): string | undefined => {
@@ -58,7 +71,8 @@ export function findLinks(path: string, text: string, ctx: ResolveContext): Foun
   const isMetaUrl = (n: Node | undefined) =>
     !!n &&
     n.type === "MemberExpression" &&
-    (n.object as Node).type === "MetaProperty" &&
+    ((n.object as Node).type === "MetaProperty" ||
+      (!!ctx.script && (n.object as { name?: string }).name === SCRIPT_META)) &&
     !n.computed &&
     (n.property as { name?: string }).name === "url";
 
@@ -77,6 +91,10 @@ export function findLinks(path: string, text: string, ctx: ResolveContext): Foun
       }
       case "ImportExpression": {
         const source = n.source as Node;
+        if (ctx.script) {
+          out.errors.push(`${path}:${line(text, n.start)}: import() in a plain script: build it into the script`);
+          return;
+        }
         const spec = literal(source);
         if (spec === undefined) {
           out.warnings.push(

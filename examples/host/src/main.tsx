@@ -4,15 +4,26 @@ import { createMicroHost, type MicroError, type MicroPlugin } from "@js-stack/mi
 import { MiniApp } from "@js-stack/micro/solid";
 import { createHotUpdate, webCrypto, type HotUpdateStatus, type Launch } from "@js-stack/hot-update";
 import { jsCrypto } from "@js-stack/hot-update/js-crypto";
+import { localStorageFallback } from "@js-stack/hot-update/local-storage";
+import { scriptRemotes } from "@js-stack/hot-update/script";
+import { cachedScripts } from "@js-stack/hot-update/cached-script";
+import { goBackToBuiltin } from "@js-stack/hot-update/builtin";
 
 // Query parameters of the example page:
 // - ?direct: load hello from its own server (http://localhost:5181) without hot-update.
 // - ?channel=production|beta|next|kill: the release channel to follow (see scripts/release.mjs).
 // - ?readyTimeout=<ms>: how long a stored version has to report ready (default 5000).
+// - ?cdn=<url>: another release folder (its manifests must be signed with the same key).
+// - ?cached (the webOS 4 build only): run hello's script from its URL, so the engine keeps its compiled code.
 // - ?jscrypto: verify with the JavaScript fallback instead of crypto.subtle.
 const params = new URLSearchParams(location.search);
 const direct = params.has("direct");
+// The build for webOS 4 (scripts/webos4-check.mjs): hello is a plain script there, run by a script tag,
+// and a version IndexedDB has no room for is kept in localStorage.
+const webos4 = import.meta.env.VITE_WEBOS4 === "1";
 const manifest = import.meta.env.VITE_HELLO_MANIFEST || "http://localhost:5181/mf-manifest.json";
+
+const url = params.get("cdn") || import.meta.env.VITE_HOT_UPDATE_URL || "http://localhost:5182/hello/";
 
 const [status, setStatus] = createSignal<HotUpdateStatus>({ state: "idle" });
 const [launch, setLaunch] = createSignal<Launch>();
@@ -22,7 +33,7 @@ const [ready, setReady] = createSignal(false);
 // release from the CDN has been downloaded and verified; it then runs from the next start.
 const updates = createHotUpdate({
   app: "hello",
-  url: import.meta.env.VITE_HOT_UPDATE_URL || "http://localhost:5182/hello/",
+  url,
   channel: params.get("channel") || "production",
   builtin: "./builtin/hello/",
   publicKeys: __HOT_UPDATE_KEYS__,
@@ -31,6 +42,8 @@ const updates = createHotUpdate({
   readyTimeout: Number(params.get("readyTimeout") || 5000),
   crypto: params.has("jscrypto") ? jsCrypto : webCrypto() || jsCrypto,
   onStatus: setStatus,
+  ...(webos4 ? { moduleEnv: scriptRemotes(), store: localStorageFallback() } : {}),
+  ...(webos4 && params.has("cached") ? cachedScripts({ url }) : {}),
 });
 if (!direct) updates.start().then(setLaunch);
 
@@ -50,6 +63,8 @@ const host = createMicroHost({
 // The mini app reports that it works; hot-update then keeps this version as the last good one.
 const onReady = () => {
   setReady(true);
+  // A stored version whose code threw was replaced by the built-in one since the start.
+  setLaunch(updates.launch());
   if (!direct) updates.markReady();
 };
 
@@ -88,7 +103,10 @@ function Updates() {
       <p>
         Update: <span id="update">{describe(status())}</span>{" "}
         <button onClick={() => updates.applyNow()}>apply now</button>{" "}
-        <button onClick={() => updates.check()}>check again</button>
+        <button onClick={() => updates.check()}>check again</button>{" "}
+        <button id="go-back" onClick={() => goBackToBuiltin(updates).then((now) => now || location.reload())}>
+          back to the built-in version
+        </button>
       </p>
       <p>
         Ready: <span id="ready">{ready() ? "yes" : "not yet"}</span>

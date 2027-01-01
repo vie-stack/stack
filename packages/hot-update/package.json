@@ -28,6 +28,22 @@
       "types": "./dist/js-crypto.d.ts",
       "import": "./dist/js-crypto.js"
     },
+    "./builtin": {
+      "types": "./dist/builtin.d.ts",
+      "import": "./dist/builtin.js"
+    },
+    "./cached-script": {
+      "types": "./dist/cached-script.d.ts",
+      "import": "./dist/cached-script.js"
+    },
+    "./script": {
+      "types": "./dist/script.d.ts",
+      "import": "./dist/script.js"
+    },
+    "./local-storage": {
+      "types": "./dist/local-storage.d.ts",
+      "import": "./dist/local-storage.js"
+    },
     "./tauri": {
       "types": "./dist/tauri.d.ts",
       "import": "./dist/tauri.js"

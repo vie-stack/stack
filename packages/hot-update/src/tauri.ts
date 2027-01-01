@@ -6,7 +6,7 @@ import { compareVersions, decideAppUpdate, type AppRollback, type NativeState } 
 import { webCrypto, type HotCrypto } from "./crypto";
 import { HotUpdateError } from "./errors";
 import { verifyAppManifest } from "./app-manifest";
-import { storedName } from "./signed";
+import { freshUrl, ignoresCacheOption, readChecked, storedName, type ReadUrl } from "./signed";
 import type { AppChannelRelease, PublicKeyJwk } from "./signed-types";
 
 export { compareVersions, decideAppUpdate } from "./app-select";
@@ -125,8 +125,11 @@ export interface AppUpdateOptions {
   app?: string;
   /** The crypto to verify with. Default: `crypto.subtle`. */
   crypto?: HotCrypto;
-  /** Reads a URL's bytes. Default: `fetch` with `cache: "no-cache"`. */
-  read?: (url: string) => Promise<Uint8Array>;
+  /**
+   * Reads a URL's bytes. Default: `fetch` with `cache: "no-cache"`. With `fresh` the answer must come from the
+   * server, not from a cache (a file that was refused is asked for again so).
+   */
+  read?: ReadUrl;
   /** The native side. Default {@link tauriBridge}. */
   native?: NativeBridge;
   /** Reloads the page on the bundle just applied. Default `location.reload()` (the route is kept). */
@@ -282,12 +285,14 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
         for (let f = queue.shift(); f; f = queue.shift()) {
           let bytes: Uint8Array;
           try {
-            bytes = await read(url + "files/" + storedName(f));
+            const file = f;
+            bytes = await readChecked(read, url + "files/" + storedName(f), async (data) => {
+              if (data.length !== file.size || (await crypto!.sha256(data)) !== file.sha256)
+                throw err("BAD_FILE", `${file.path} of ${version} does not match its SHA-256 in the signed manifest.`);
+            });
           } catch (error) {
+            if (error instanceof HotUpdateError) throw error;
             throw err("DOWNLOAD_FAILED", `${f.path} of ${version} could not be fetched.`, error);
-          }
-          if (bytes.length !== f.size || (await crypto!.sha256(bytes)) !== f.sha256) {
-            throw err("BAD_FILE", `${f.path} of ${version} does not match its SHA-256 in the signed manifest.`);
           }
           // Another file failed meanwhile: this one is not kept.
           if (failure) return;
@@ -323,7 +328,7 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
       if (!crypto) throw err("NO_CRYPTO", "this webview has no crypto.subtle to verify the update with.");
       let text: string;
       try {
-        text = new TextDecoder().decode(await read(url + channel + ".json"));
+        text = new TextDecoder().decode(await read(url + channel + ".json", ignoresCacheOption()));
       } catch (error) {
         throw err("DOWNLOAD_FAILED", `the manifest ${url}${channel}.json could not be fetched.`, error);
       }
@@ -431,9 +436,12 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
   };
 }
 
-/** Reads a URL's bytes with `fetch`, never from the HTTP cache without asking the server. */
-export async function readUrl(target: string): Promise<Uint8Array> {
-  const response = await fetch(target, { cache: "no-cache" });
+/**
+ * Reads a URL's bytes with `fetch`, never from the HTTP cache without asking the server. `fresh` adds a query to
+ * the URL, so that no cache answers.
+ */
+export async function readUrl(target: string, fresh?: boolean): Promise<Uint8Array> {
+  const response = await fetch(fresh ? freshUrl(target) : target, { cache: "no-cache" });
   if (!response.ok) throw new Error(`HTTP ${response.status} for ${target}`);
   return new Uint8Array(await response.arrayBuffer());
 }

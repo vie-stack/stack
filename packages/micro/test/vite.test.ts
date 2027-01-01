@@ -14,7 +14,7 @@ vi.mock("@module-federation/vite", () => ({
 
 const { DEFAULT_SINGLETONS, TV_SINGLETONS, TV_TARGET, microFederation, sharedSingletons } =
   await import("@js-stack/micro/vite");
-const { LEGACY_POLYFILLS } = await import("@js-stack/micro/polyfills");
+const { LEGACY_POLYFILLS, WEBOS4_POLYFILLS } = await import("@js-stack/micro/polyfills");
 
 // A fake app folder: only its package.json is read (every range is a plain one, so nothing is resolved).
 const root = mkdtempSync(join(tmpdir(), "micro-vite-"));
@@ -101,6 +101,19 @@ test("preset tv: Chromium 68 target, the legacy polyfills first in index.html, t
   ]);
   expect(Object.keys(mf.shared)).toEqual(expect.arrayContaining(["@solidtv/solid", "@tv-ui/core", "solid-js"]));
   expect(mf).not.toHaveProperty("preset");
+});
+
+test("preset webos4: Chrome 53, both polyfill scripts, the TV singletons, and plain scripts", async () => {
+  const { plugin, mf } = preset({ name: "shell", preset: "webos4" });
+  expect(plugin.config({})).toEqual({ build: { target: "chrome53" } });
+  expect((await plugin.transformIndexHtml())[0]!.children).toBe(LEGACY_POLYFILLS + "\n" + WEBOS4_POLYFILLS);
+  expect(Object.keys(mf.shared)).toEqual(expect.arrayContaining(["@tv-ui/core", "solid-js"]));
+  expect(mf).not.toHaveProperty("classic");
+  const names = (options: object) => microFederation({ root, name: "shell", ...options }).map((p) => p.name);
+  expect(names({ preset: "webos4" })).toContain("js-stack-micro:classic");
+  expect(names({ preset: "webos4", classic: false })).not.toContain("js-stack-micro:classic");
+  expect(names({ preset: "tv" })).not.toContain("js-stack-micro:classic");
+  expect(names({ classic: true })).toContain("js-stack-micro:classic");
 });
 
 test("preset tv: a build.target in the Vite config wins", () => {

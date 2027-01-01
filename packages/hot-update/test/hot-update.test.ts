@@ -1,9 +1,9 @@
 import { createInstance } from "@module-federation/runtime";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMicroHost } from "@js-stack/micro";
 import { createHotUpdate, type HotUpdateOptions, type HotUpdateStatus } from "@js-stack/hot-update";
 import { jsCrypto } from "@js-stack/hot-update/js-crypto";
-import { fakeModules, fakeTv, releaseSetup, until } from "./fixtures";
+import { fakeModules, fakeTv, oldFetch, releaseSetup, until } from "./fixtures";
 
 let run = 0;
 
@@ -70,6 +70,110 @@ describe("createHotUpdate", () => {
     expect(await second.updates.check()).toEqual({ state: "up-to-date", version: "2.0.0" });
   });
 
+  it("a refused file is the last word: another one that ends later does not say it is downloading again", async () => {
+    const setup = releaseSetup();
+    const tv = fakeTv();
+    setup.publish("2.0.0");
+    let files = 0;
+    let bad = "";
+    const app = launch(setup, tv, {
+      read: async (url) => {
+        const data = await setup.read(url);
+        if (!url.startsWith(setup.cdnUrl + "files/")) return data;
+        files++;
+        if (url === (bad ||= url)) return data.slice(1);
+        await new Promise((r) => setTimeout(r, 20));
+        return data;
+      },
+    });
+    expect(await app.updates.check()).toMatchObject({ state: "error", error: { code: "BAD_FILE" } });
+    await new Promise((r) => setTimeout(r, 60));
+    expect(app.updates.status()).toMatchObject({ state: "error", error: { code: "BAD_FILE" } });
+    // The three on their way, the refused one once more, and none after the failure.
+    expect(files).toBe(4);
+  });
+
+  it("a store update with a newer built-in version, or the same: it runs, offline too, and the kept one goes", async () => {
+    for (const packed of ["3.0.0", "2.0.0", "2.0.0.1"]) {
+      const setup = releaseSetup();
+      const tv = fakeTv();
+      setup.publish("2.0.0");
+      await launch(setup, tv).updates.check();
+      const kept = launch(setup, tv);
+      expect(await kept.version()).toBe("2.0.0");
+      await kept.updates.markReady();
+
+      setup.setOffline(true);
+      setup.pack(packed);
+      const after = launch(setup, tv);
+      expect(await after.updates.start()).toEqual({ version: packed, source: "builtin" });
+      expect(await after.version()).toBe(packed);
+      expect(await after.updates.check()).toMatchObject({ state: "error" });
+      await until(async () => !(await tv.store().releases()).length && !(await tv.store().files()).length);
+
+      // The channel still names the old version: it is not taken again.
+      setup.setOffline(false);
+      expect(await after.updates.check()).toEqual({ state: "up-to-date", version: packed });
+      expect(await tv.store().releases()).toEqual([]);
+      setup.publish("4.0.0");
+      expect(await after.updates.check()).toEqual({ state: "ready", version: "4.0.0" });
+    }
+  });
+
+  it("reads the files of both folders from the folder named by filesDir", async () => {
+    const setup = releaseSetup(undefined, undefined, undefined, "bundle-1.x");
+    const tv = fakeTv();
+    setup.publish("2.0.0");
+    const first = launch(setup, tv, { filesDir: "bundle-1.x" });
+    expect(await first.version()).toBe("1.0.0");
+    expect(await first.updates.check()).toEqual({ state: "ready", version: "2.0.0" });
+    expect(await launch(setup, tv, { filesDir: "bundle-1.x" }).version()).toBe("2.0.0");
+    const files = setup.reads.filter((u) => !u.endsWith("/builtin.json") && !u.endsWith("/production.json"));
+    for (const from of [setup.builtinUrl, setup.cdnUrl])
+      expect(files.filter((u) => u.startsWith(from + "bundle-1.x/"))).toHaveLength(6);
+    expect(files).toHaveLength(12);
+  });
+
+  it("a release with another folder name is one whose files are missing: what the device has runs on, nothing is bad", async () => {
+    const setup = releaseSetup();
+    const tv = fakeTv();
+    setup.publish("2.0.0");
+    const name = { filesDir: "bundle" };
+    // The built-in version runs, and the CDN's folder has another name.
+    const read = (url: string) => setup.read(url.replace(setup.builtinUrl + "bundle/", setup.builtinUrl + "files/"));
+    const first = launch(setup, tv, { ...name, read });
+    expect(await first.version()).toBe("1.0.0");
+    const missing = { state: "error", error: { code: "DOWNLOAD_FAILED" } };
+    expect(await first.updates.check()).toMatchObject(missing);
+    expect(await tv.store().getState("hello")).toMatchObject({ bad: [], pending: null });
+    expect(await tv.store().releases()).toEqual([]);
+
+    // With the right name it is taken; a kept version then runs also when neither folder has the name.
+    expect(await launch(setup, tv).updates.check()).toEqual({ state: "ready", version: "2.0.0" });
+    setup.publish("3.0.0");
+    const kept = launch(setup, tv, name);
+    expect(await kept.version()).toBe("2.0.0");
+    expect(await kept.updates.check()).toMatchObject(missing);
+    await kept.updates.markReady();
+    expect(await tv.store().getState("hello")).toMatchObject({ bad: [], active: "2.0.0", pending: null });
+    expect(await launch(setup, tv).updates.check()).toEqual({ state: "ready", version: "3.0.0" });
+  });
+
+  it("refuses a filesDir that is not one plain folder name", () => {
+    const setup = releaseSetup();
+    for (const filesDir of ["", ".", "..", "a/b", "/a", "a/", "a\\b", "%2e%2e", "a?b", "a#b", "a b"])
+      expect(() => launch(setup, fakeTv(), { filesDir })).toThrow(/is not a plain folder name/);
+  });
+
+  it("a store update with an older built-in version leaves the kept one", async () => {
+    const setup = releaseSetup();
+    const tv = fakeTv();
+    setup.publish("2.0.0");
+    await launch(setup, tv).updates.check();
+    setup.pack("1.9.0");
+    expect(await launch(setup, tv).version()).toBe("2.0.0");
+  });
+
   it("loads every file of the version from verified bytes: the entry's imports lead to other blobs", async () => {
     const setup = releaseSetup();
     const tv = fakeTv();
@@ -129,6 +233,64 @@ describe("createHotUpdate", () => {
     );
     // Nothing became pending: the next launch still runs the built-in copy.
     expect(await launch(setup, tv).version()).toBe("1.0.0");
+  });
+
+  describe("an engine whose fetch has no cache option, and a CDN that lets everything be kept for a year", () => {
+    /** A TV with its HTTP cache; `damage` changes a byte of every file while it is on. */
+    function oldTv() {
+      const setup = releaseSetup();
+      const tv = fakeTv();
+      const cdn = { damage: false };
+      const old = oldFetch(async (url) => {
+        const data = await setup.read(url);
+        if (cdn.damage && url.includes("/files/")) data[0] ^= 1;
+        return data;
+      });
+      vi.stubGlobal("fetch", old.fetch);
+      vi.stubGlobal("Request", old.Request);
+      const files = () => old.asked.filter((u) => u.startsWith(setup.cdnUrl + "files/"));
+      return { setup, cdn, asked: old.asked, files, open: () => launch(setup, tv, { read: undefined }) };
+    }
+    afterEach(() => void vi.unstubAllGlobals());
+
+    it("a damaged file kept in the HTTP cache is asked for again, past the cache, once the CDN is repaired", async () => {
+      const { setup, cdn, asked, files, open } = oldTv();
+      setup.publish("2.0.0");
+      cdn.damage = true;
+      expect(await open().updates.check()).toMatchObject({ state: "error", error: { code: "BAD_FILE" } });
+      const damaged = files().filter((u) => !u.includes("?"));
+      cdn.damage = false;
+      asked.length = 0;
+      expect(await open().updates.check()).toEqual({ state: "ready", version: "2.0.0" });
+      // Each damaged one once, by a new URL; the others by their own.
+      const again = files().filter((u) => u.includes("?"));
+      expect(again.map((u) => u.split("?")[0]).sort()).toEqual(damaged.sort());
+      expect(await open().version()).toBe("2.0.0");
+    });
+
+    it("a good file is asked for once, by its own URL", async () => {
+      const { setup, files, open } = oldTv();
+      setup.publish("2.0.0");
+      expect(await open().updates.check()).toMatchObject({ state: "ready" });
+      expect(files().length).toBeGreaterThan(1);
+      expect(files().filter((u) => u.includes("?"))).toEqual([]);
+    });
+
+    it("an old channel in the HTTP cache does not hide a new version", async () => {
+      const { setup, open } = oldTv();
+      setup.publish("2.0.0");
+      expect(await open().updates.check()).toEqual({ state: "ready", version: "2.0.0" });
+      setup.publish("3.0.0");
+      expect(await open().updates.check()).toEqual({ state: "ready", version: "3.0.0" });
+    });
+  });
+
+  it("an engine with the cache option asks for the channel by its own URL", async () => {
+    const setup = releaseSetup();
+    setup.publish("2.0.0");
+    await launch(setup, fakeTv()).updates.check();
+    const url = setup.cdnUrl + "production.json";
+    expect(setup.reads).toContain(url);
   });
 
   it("refuses an older signed manifest served again (seq)", async () => {
@@ -194,6 +356,94 @@ describe("createHotUpdate", () => {
       rolledBack: { from: "2.0.0", reason: "load-failed" },
     });
     expect((await tv.store().getState("hello"))!.bad).toEqual(["2.0.0"]);
+  });
+
+  it("a store that does not give the version runs the built-in one in that launch only: it is not a bad one", async () => {
+    for (const read of ["getRelease", "getFile"] as const) {
+      const setup = releaseSetup();
+      const tv = fakeTv();
+      setup.publish("2.0.0");
+      await launch(setup, tv).updates.check();
+      const good = launch(setup, tv);
+      expect(await good.version()).toBe("2.0.0");
+      await good.updates.markReady();
+      const broken = () => ({
+        ...tv.store(),
+        [read]: () => Promise.reject(new Error("IndexedDB does not answer")),
+      });
+      for (let i = 0; i < 2; i++) {
+        const l = launch(setup, tv, { store: broken() });
+        expect(await l.version()).toBe("1.0.0");
+        expect(l.updates.launch()).toEqual({
+          version: "1.0.0",
+          source: "builtin",
+          rolledBack: { from: "2.0.0", to: null, reason: "store-failed" },
+        });
+        expect(l.updates.status()).toMatchObject({ state: "error", error: { code: "STORE_FAILED" } });
+        await l.updates.markReady();
+        expect(await tv.store().getState("hello")).toMatchObject({ active: "2.0.0", bad: [], failedStarts: 0 });
+      }
+      // The store works again: the kept version runs, and what failed before does not count any more.
+      const again = launch(setup, tv);
+      expect(await again.version()).toBe("2.0.0");
+      expect(again.updates.launch()).toEqual({ version: "2.0.0", source: "stored" });
+      expect(await again.updates.check()).toEqual({ state: "up-to-date", version: "2.0.0" });
+      expect(await tv.store().getState("hello")).toMatchObject({ failedReads: 0 });
+    }
+  });
+
+  it("a check in a launch whose store did not give the version keeps that version for the next one", async () => {
+    const setup = releaseSetup();
+    const tv = fakeTv();
+    setup.publish("2.0.0");
+    await launch(setup, tv).updates.check();
+    // Once at the launch, and once more when the check cleans up.
+    let fails = 2;
+    const once = tv.store();
+    const { getRelease } = once;
+    once.getRelease = (...args) => (fails-- > 0 ? Promise.reject(new Error("no answer")) : getRelease(...args));
+    const l = launch(setup, tv, { store: once });
+    expect(await l.version()).toBe("1.0.0");
+    // The built-in copy is ready: that says nothing about 2.0.0.
+    await l.updates.markReady();
+    expect(await tv.store().getState("hello")).toMatchObject({ active: "2.0.0", lastGood: null });
+    expect(await l.updates.check()).toEqual({ state: "ready", version: "2.0.0" });
+    expect(await launch(setup, tv).version()).toBe("2.0.0");
+  });
+
+  it("a version the store does not give in 3 launches in a row is dropped, and downloaded again", async () => {
+    const setup = releaseSetup();
+    const tv = fakeTv();
+    setup.publish("2.0.0");
+    await launch(setup, tv).updates.check();
+    const release = JSON.parse(JSON.parse((await tv.store().getRelease("hello", "2.0.0"))!.manifest).payload);
+    const { sha256 } = release.files[0];
+    const broken = () => {
+      const store = tv.store();
+      const { getFile } = store;
+      return { ...store, getFile: (sha: string) => (sha === sha256 ? Promise.reject(new Error("I/O")) : getFile(sha)) };
+    };
+    for (let i = 0; i < 3; i++) expect(await launch(setup, tv, { store: broken() }).version()).toBe("1.0.0");
+    await until(async () => !(await tv.store().files()).length);
+    expect(await tv.store().getState("hello")).toMatchObject({ active: null, bad: [], failedReads: 0 });
+    const next = launch(setup, tv);
+    expect(await next.version()).toBe("1.0.0");
+    expect(await next.updates.check()).toEqual({ state: "ready", version: "2.0.0" });
+    expect(await launch(setup, tv).version()).toBe("2.0.0");
+  });
+
+  it("a launch without crypto does not mark the kept version bad", async () => {
+    const setup = releaseSetup();
+    const tv = fakeTv();
+    setup.publish("2.0.0");
+    await launch(setup, tv).updates.check();
+    vi.stubGlobal("crypto", {});
+    try {
+      expect(await launch(setup, tv).version()).toBe("1.0.0");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(await launch(setup, tv).version()).toBe("2.0.0");
   });
 
   it("keeps the current version and reports a store update when the shell is too old", async () => {

@@ -10,6 +10,7 @@ pnpm test                                            # every test (Vitest, from 
 pnpm vitest run packages/micro/test/compat.test.ts   # one file
 pnpm typecheck                                       # types, tests included
 pnpm build && pnpm example:check                     # the built example in headless Chrome
+pnpm webos4:check                                    # the example for Chrome 53, from file: (after pnpm build)
 ```
 
 `vitest.config.js` maps `@vie-stack/<pkg>` and `@vie-stack/<pkg>/<sub>` (and the same names under
@@ -237,6 +238,20 @@ renderer made with `schedule: () => {}` and a `measure` of its own, flushed by h
 back as one element, `onLayout`, the CSS once and with no `@layer`, `/resize`, a backdrop as
 `backdrop-filter` and its fallback with `CSS.supports` stubbed). Vitest compiles `dom.ts`'s StyleX with the
 same plugin as the build (`domStyles` from `packages/renderer/dom-stylex.js`, in `vitest.config.js`).
+
+## The webOS 4 check
+
+`scripts/webos4-check.mjs` (`pnpm webos4:check`, after `pnpm build`; in CI; a few seconds) builds hello and the
+host with `EXAMPLE_PRESET=webos4` into a temp folder, checks that every script parses as ES2016 and names no
+built-in Chrome 53 lacks, and opens the host from `file:` in three profiles (three TVs): an update kept in
+IndexedDB, one where IndexedDB refuses writes, and a changed file. A current Chrome loses the newer built-ins
+first (`OLD_ENGINE`). Playwright cannot drive a Chromium 53, so the script speaks the debugging protocol itself:
+
+```bash
+# A Mac build of Chromium 53, unzipped in a folder of its own (it opens windows)
+# https://commondatastorage.googleapis.com/chromium-browser-snapshots/Mac/403380/chrome-mac.zip
+CHROME_PATH=<folder>/chrome-mac/Chromium.app/Contents/MacOS/Chromium pnpm webos4:check
+```
 
 ## The example check
 

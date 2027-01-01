@@ -10,18 +10,19 @@ docs is https://vie-stack.github.io/micro/.
 
 ## Where things are
 
-| File                              | What                                                                                                 |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `packages/micro/src/host.ts`      | `createMicroHost`: registration, load cache, compat plugin, fallbacks, mount.                        |
-| `packages/micro/src/compat.ts`    | `checkShared`, `satisfies` (the runtime's `satisfy`).                                                |
-| `packages/micro/src/errors.ts`    | `MicroError`, `MicroCompatError`, `compatMessage`.                                                   |
-| `packages/micro/src/types.ts`     | `MiniAppEntry`, `MiniAppConfig`, `MicroPlugin`, `Fallback`, ...                                      |
-| `packages/micro/src/remote.ts`    | `./remote`: `defineMiniApp`.                                                                         |
-| `packages/micro/src/solid.ts`     | `./solid`: `MiniApp`.                                                                                |
-| `packages/micro/src/vite.ts`      | `./vite`: `microFederation`, `sharedSingletons`, `DEFAULT_SINGLETONS`, `TV_SINGLETONS`, `TV_TARGET`. |
-| `packages/micro/src/polyfills.ts` | `./polyfills`: `LEGACY_POLYFILLS` (a string), loaded by the TV preset with `import()` when on.       |
-| `packages/micro/test/`            | Tests; `fake-remote.ts` serves fake mini apps to a real federation instance.                         |
-| `examples/host`, `examples/hello` | The shell host and the hello mini app.                                                               |
+| File                                 | What                                                                                                                  |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `packages/micro/src/host.ts`         | `createMicroHost`: registration, load cache, compat plugin, fallbacks, mount.                                         |
+| `packages/micro/src/compat.ts`       | `checkShared`, `satisfies` (the runtime's `satisfy`).                                                                 |
+| `packages/micro/src/errors.ts`       | `MicroError`, `MicroCompatError`, `compatMessage`.                                                                    |
+| `packages/micro/src/types.ts`        | `MiniAppEntry`, `MiniAppConfig`, `MicroPlugin`, `Fallback`, ...                                                       |
+| `packages/micro/src/remote.ts`       | `./remote`: `defineMiniApp`.                                                                                          |
+| `packages/micro/src/solid.ts`        | `./solid`: `MiniApp`.                                                                                                 |
+| `packages/micro/src/vite.ts`         | `./vite`: `microFederation`, `sharedSingletons`, `DEFAULT_SINGLETONS`, `TV_SINGLETONS`, `TV_TARGET`.                  |
+| `packages/micro/src/node/classic.ts` | The plain scripts of `preset: "webos4"`: `writeClassic`, `toClassic`.                                                 |
+| `packages/micro/src/polyfills.ts`    | `./polyfills`: `LEGACY_POLYFILLS` and `WEBOS4_POLYFILLS` (strings), loaded by the TV presets with `import()` when on. |
+| `packages/micro/test/`               | Tests; `fake-remote.ts` serves fake mini apps to a real federation instance.                                          |
+| `examples/host`, `examples/hello`    | The shell host and the hello mini app.                                                                                |
 
 ## How a load runs
 
@@ -66,6 +67,14 @@ Rules when changing it:
   `build.target`), `polyfills: true`, and `TV_SINGLETONS` added to the list. An explicit
   `buildTarget`, `polyfills` or `singletons` wins over the preset. Tests: `test/vite.test.ts`
   (mocks `@module-federation/vite` to read the options it gets).
+- `preset: "webos4"`: the same for Chrome 53 (`WEBOS4_TARGET`), with `WEBOS4_POLYFILLS` and `classic: true`. The
+  federation plugin needs ES module chunks, so `writeClassic` runs in `writeBundle`, on the written files: it
+  bundles `remoteEntry.js`, and the module scripts of each page, into one iife each with Vite's `build`, deletes
+  the chunks and corrects `mf-manifest.json`. `toClassic` first replaces what a script cannot hold: `import.meta`
+  (`__jsStackAddress`, which asks the script tag's `__jsStackFile` of hot-update first), and `import()` of a computed name (it finds the
+  chunks the module names in a string, as the plugin's bootstrap does, and rejects for the rest). Tests:
+  `test/classic.test.ts` (real builds, run on node:vm) and `pnpm webos4:check`. The federation plugin does nothing
+  under Vitest without `MFE_VITE_NO_TEST_ENV_CHECK=true`.
 - `generateBundle` lowers the plain `.js` assets the federation plugin emits (the host's
   `mf-entry-bootstrap`) to the resolved `build.target`, which Vite does not.
 - The polyfills (`src/polyfills.ts`) go first in `index.html` (`transformIndexHtml`,
@@ -97,6 +106,6 @@ instance provided each shared package.
 `@module-federation/runtime` is pinned (exact) in `dependencies`, `@module-federation/vite` in
 `devDependencies` (peer `^`). Upgrade both together, then run `pnpm build`, `pnpm test`,
 `pnpm legacy` (new runtime code may call newer built-ins: polyfill or report them),
-`pnpm example:check` and `pnpm dev` (the dev server has its own code paths), and update
+`pnpm webos4:check`, `pnpm example:check` and `pnpm dev` (the dev server has its own code paths), and update
 "Versions" in `packages/micro/README.md`. Check whether the Solid subpath list issue above is
 fixed; if so, the `shareKey` workaround may go.

@@ -3,9 +3,11 @@ import { webCrypto, type HotCrypto } from "./crypto";
 import { HotUpdateError } from "./errors";
 import { browserEnv, createModules, type ModuleEnv, type ReleaseModules } from "./loader";
 import { storedName, verifyManifest } from "./manifest";
+import { filesFolder, freshUrl, ignoresCacheOption, readChecked, type ReadUrl } from "./signed";
 import { inRollout } from "./rollout";
 import {
   decideLaunch,
+  isBuiltinNewer,
   initialState,
   needsStoreUpdate,
   type AppState,
@@ -28,6 +30,11 @@ export interface HotUpdateOptions {
    * `<builtin>builtin.json` and `<builtin>files/...`. It runs when no stored version can.
    */
   builtin: string;
+  /**
+   * The name of the folder the releases' files are in, on the CDN and in the built-in copy: the `--files-dir`
+   * they were built with. One plain folder name. Default `"files"`.
+   */
+  filesDir?: string;
   /** The public keys releases may be signed with, by key id (several during a key rotation). */
   publicKeys: Record<string, PublicKeyJwk>;
   /** The shell's (store package's) version, compared with a release's `minShell`. */
@@ -55,15 +62,21 @@ export interface HotUpdateOptions {
   crypto?: HotCrypto;
   /** Where versions are kept. Default {@link indexedDbStore}. */
   store?: HotStore;
-  /** Reads a URL's bytes. Default: `fetch`, or `XMLHttpRequest` for `file:` URLs. */
-  read?: (url: string) => Promise<Uint8Array>;
+  /**
+   * Reads a URL's bytes. Default {@link readUrl}: `fetch`, or `XMLHttpRequest` for `file:` URLs. With `fresh`
+   * the answer must come from the server, not from a cache (a file that was refused is asked for again so).
+   */
+  read?: ReadUrl;
   /** Hash every file again at each launch before it runs (catches a corrupted store). Default `true`. */
   verifyOnLaunch?: boolean;
   /** Reloads the app (for `applyNow()`). Default `location.reload()`. */
   reload?: () => void;
   /** Called with every status change. */
   onStatus?: (status: HotUpdateStatus) => void;
-  /** How modules are made from verified bytes. Default: `blob:` URLs and `import()`. For tests. */
+  /**
+   * How a release runs from verified bytes. Default: ES modules, by `blob:` URLs and `import()`. Pass
+   * `scriptRemotes()` of `@js-stack/hot-update/script` for mini apps built as plain scripts.
+   */
   moduleEnv?: ModuleEnv;
 }
 
@@ -126,10 +139,25 @@ export interface HotUpdate {
   markReady(): Promise<void>;
   /** Reloads the app now when a downloaded version is waiting. Resolves `false` (no reload) when none is. */
   applyNow(): Promise<boolean>;
+  /**
+   * Changes what is kept of this mini app, once no check is running, and saves it. For parts that build on
+   * it (`goBackToBuiltin` of `@js-stack/hot-update/builtin`). `change` gets the state and this launch. While
+   * no version was loaded, it also gets the built-in version, and may change `launch`: that version loads.
+   */
+  edit(change: (state: AppState, launch: Launch, builtin?: string) => void): Promise<void>;
   /** The current status. */
   status(): HotUpdateStatus;
   /** What runs in this launch, once `start()` resolved. */
   launch(): Launch | undefined;
+}
+
+/** Launches in a row a version may be unreadable in the store before it is downloaded again. */
+const MAX_FAILED_READS = 3;
+
+/** A federation container. */
+interface Container {
+  init(...args: unknown[]): unknown;
+  get(name: string): Promise<() => unknown>;
 }
 
 interface Prepared {
@@ -164,12 +192,14 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
   const channel = options.channel || "production";
   const url = absolute(slash(options.url));
   const builtin = absolute(slash(options.builtin));
+  const folder = filesFolder(options.filesDir);
   const maxFailedStarts = options.maxFailedStarts === undefined ? 2 : options.maxFailedStarts;
   const readyTimeout = options.readyTimeout === undefined ? 30000 : options.readyTimeout;
   const verifyOnLaunch = options.verifyOnLaunch !== false;
   const read = options.read || readUrl;
   const crypto = options.crypto || webCrypto();
   const store = options.store || indexedDbStore();
+  const env = options.moduleEnv || browserEnv();
 
   let current: HotUpdateStatus = { state: "idle" };
   let state: AppState | undefined;
@@ -189,6 +219,7 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let storeOk = true;
   let builtinText: Promise<string> | undefined;
+  let builtinVersion = "builtin";
 
   const err = (code: HotUpdateError["code"], message: string, cause?: unknown) =>
     new HotUpdateError(code, `Mini app "${app}": ${message}`, app, cause);
@@ -217,7 +248,13 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
   }
 
   async function verify(text: string, ch?: string) {
-    return verifyManifest(text, { publicKeys: options.publicKeys, crypto: needCrypto(), app, channel: ch });
+    return verifyManifest(text, {
+      publicKeys: options.publicKeys,
+      crypto: needCrypto(),
+      app,
+      channel: ch,
+      format: env.format,
+    });
   }
 
   function readBuiltinText() {
@@ -233,12 +270,9 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
   }
 
   async function start(): Promise<Launch> {
-    let builtinVersion: string;
     try {
       builtinVersion = JSON.parse(JSON.parse(await readBuiltinText()).payload).version;
-    } catch {
-      builtinVersion = "builtin";
-    }
+    } catch {}
     let previous: AppState | undefined;
     let stored: string[] = [];
     try {
@@ -250,12 +284,14 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
     }
     const base = previous || initialState("");
     base.deviceId = await deviceId(base.deviceId);
-    const decision = decideLaunch(base, maxFailedStarts, (v) => stored.indexOf(v) >= 0);
+    const decision = decideLaunch(base, maxFailedStarts, (v) => stored.indexOf(v) >= 0, builtinVersion);
     state = decision.state;
     await save();
     launched = decision.version
       ? { version: decision.version, source: "stored" }
       : { version: builtinVersion, source: "builtin" };
+    // A store update brought a newer built-in version: what it replaces goes, also when no check follows.
+    if (stored.some((v) => isBuiltinNewer(builtinVersion, v))) exclusive(collect).catch(() => undefined);
     if (decision.rolledBack) launched.rolledBack = decision.rolledBack;
     if (decision.applied && decision.version) launched.applied = decision.applied;
     if (launched.source === "stored" && readyTimeout > 0) {
@@ -302,9 +338,9 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
     const files: Record<string, Uint8Array> = {};
     await Promise.all(
       release.files.map(async (f) => {
-        const data = await read(builtin + "files/" + storedName(f));
-        if (crypto) await checkFile(f, data);
-        files[f.path] = data;
+        files[f.path] = await readChecked(read, builtin + folder + storedName(f), async (data) => {
+          if (crypto) await checkFile(f, data);
+        });
       }),
     );
     return { release, files, base: virtualBase(release.version), source: "builtin" };
@@ -326,30 +362,92 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
     const launch = await hot.start();
     if (launch.source === "stored") {
       try {
-        return await loadStored(launch.version);
-      } catch (error) {
-        // The stored copy cannot run: mark it bad and run the built-in one in this launch.
-        if (state && state.active === launch.version) {
-          if (state.bad.indexOf(launch.version) < 0) state.bad.push(launch.version);
-          state.active = state.lastGood && state.lastGood !== launch.version ? state.lastGood : null;
-          state.failedStarts = 0;
-          state.timedOut = false;
-          await save();
+        const loaded = await loadStored(launch.version);
+        if (state && state.failedReads) {
+          state.failedReads = 0;
+          save();
         }
-        if (timer) clearTimeout(timer);
-        timer = undefined;
-        const from = launch.version;
-        set({ state: "error", error: asError(error, "LOAD_FAILED") });
-        const next = await loadBuiltin();
-        launched = {
-          version: next.release.version,
-          source: "builtin",
-          rolledBack: { from, to: null, reason: "load-failed" },
-        };
-        return next;
+        return loaded;
+      } catch (error) {
+        // Only what was read, and is wrong, says something about the version.
+        return fallBack(launch.version, error, !asError(error, "STORE_FAILED").code.startsWith("BAD_"));
       }
     }
     return loadBuiltin();
+  }
+
+  // The stored version `from` cannot run: the built-in one runs in this launch. It is marked bad, but when the
+  // store did not give it (`unread`): then the next launch tries again, and after a few it is dropped, to be
+  // downloaded again.
+  async function fallBack(from: string, error: unknown, unread?: boolean): Promise<Prepared> {
+    let drop = !unread;
+    if (state) {
+      if (unread) {
+        state.failedReads = (state.failedReads || 0) + 1;
+        // It did not start, so it did not fail to.
+        if (state.failedStarts) state.failedStarts--;
+        drop = state.failedReads >= MAX_FAILED_READS;
+      } else if (state.bad.indexOf(from) < 0) state.bad.push(from);
+      if (drop) {
+        if (state.lastGood === from) state.lastGood = null;
+        if (state.active === from) {
+          state.active = state.lastGood;
+          state.failedStarts = state.failedReads = 0;
+          state.timedOut = false;
+        }
+      }
+      await save();
+    }
+    if (timer) clearTimeout(timer);
+    timer = undefined;
+    set({ state: "error", error: asError(error, unread ? "STORE_FAILED" : "LOAD_FAILED") });
+    const next = await loadBuiltin();
+    launched = {
+      version: next.release.version,
+      source: "builtin",
+      rolledBack: { from, to: null, reason: unread ? "store-failed" : "load-failed" },
+    };
+    if (unread && drop) exclusive(collect).catch(() => undefined);
+    return next;
+  }
+
+  // The container the federation runtime gets for `p`. A stored version whose code throws, when its remote
+  // entry runs, is initialized or gives a module, is replaced by the built-in one behind it.
+  async function open(p: Prepared): Promise<Container> {
+    const run = (q: Prepared) =>
+      (q.modules ||= createModules(
+        q.release,
+        (path) => q.files[path],
+        q.base,
+        env,
+      )).importEntry() as Promise<Container>;
+    if (p.source === "builtin") return run(p);
+    let inner: Container | undefined;
+    let scope: unknown[] | undefined;
+    const attempt = async <T>(work: (c: Container) => T | Promise<T>): Promise<T> => {
+      try {
+        return await work((inner ||= await run(p)));
+      } catch (error) {
+        if (p.source === "builtin") throw error;
+        p = prepared = await fallBack(p.release.version, error);
+        inner = await run(p);
+        if (scope) await inner.init(...scope);
+        return work(inner);
+      }
+    };
+    await attempt(() => undefined);
+    return {
+      init: async (...args) => {
+        const out = await attempt((c) => c.init(...args));
+        scope = args;
+        return out;
+      },
+      get: (name) =>
+        attempt(async (c) => {
+          const module = await (await c.get(name))();
+          return () => module;
+        }),
+    };
   }
 
   function owns(url: string | undefined): Prepared | undefined {
@@ -383,12 +481,7 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
     },
     async loadEntry({ remoteInfo }) {
       const p = owns(remoteInfo.entry);
-      if (!p) return;
-      if (!p.modules) {
-        const env = options.moduleEnv || browserEnv();
-        p.modules = createModules(p.release, (path) => p.files[path], p.base, env);
-      }
-      return (await p.modules.importEntry()) as never;
+      return p && ((await open(p)) as never);
     },
     createScript({ url }) {
       if (owns(url)) throw unverified(url);
@@ -399,20 +492,18 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
   };
 
   function unverified(url: string) {
-    return err(
-      "UNVERIFIED_LOAD",
-      `the federation runtime asked for ${url} by URL; hot-update only runs ES module releases ` +
-        `through their verified modules.`,
-    );
+    return err("UNVERIFIED_LOAD", `the federation runtime asked for ${url} by URL, unverified.`);
   }
 
   async function runCheck(): Promise<HotUpdateStatus> {
-    const launch = await hot.start();
+    await hot.start();
+    // Not what `start` gave: the built-in one may have taken its place since.
+    const launch = launched!;
     if (!storeOk || !state) return current;
     set({ state: "checking" });
     let text: string;
     try {
-      text = decode(await read(url + channel + ".json"));
+      text = decode(await read(url + channel + ".json", ignoresCacheOption()));
     } catch (error) {
       return set({ state: "error", error: err("DOWNLOAD_FAILED", `the ${channel} manifest did not load.`, error) });
     }
@@ -431,14 +522,14 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
     const wasKilled = state.killed;
     state.killed = false;
     const target = release.version;
-    const builtinVersion = JSON.parse(JSON.parse(await readBuiltinText()).payload).version;
-    if (target === builtinVersion) {
-      // The channel points at the built-in version: drop the stored one at the next launch.
+    const inPackage: string = JSON.parse(JSON.parse(await readBuiltinText()).payload).version;
+    if (isBuiltinNewer(inPackage, target)) {
+      // The channel points at the built-in version, or an older one: drop the stored one at the next launch.
       const running = launch.source === "builtin" && !wasKilled;
       state.active = null;
       state.pending = null;
       await save();
-      return set(running ? { state: "up-to-date", version: target } : { state: "ready", version: target });
+      return set({ state: running ? "up-to-date" : "ready", version: inPackage });
     }
     if (state.bad.indexOf(target) >= 0) {
       await save();
@@ -467,7 +558,8 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
     await store.putRelease({ app, version: target, manifest: text });
     state.pending = target;
     await save();
-    await collect();
+    // What it could not clean up now goes another time: the version is stored.
+    await collect().catch(() => undefined);
     return set({ state: "ready", version: target });
   }
 
@@ -488,17 +580,25 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
         const f = missing[next++];
         let data: Uint8Array;
         try {
-          data = await read(url + "files/" + storedName(f));
+          data = await readChecked(read, url + folder + storedName(f), (data) => checkFile(f, data));
         } catch (error) {
+          if (error instanceof HotUpdateError) throw error;
           throw err("DOWNLOAD_FAILED", `"${f.path}" of version ${release.version} did not download.`, error);
         }
-        await checkFile(f, data);
         await store.putFile(f.sha256, data);
         done += f.size;
         set({ state: "downloading", version: release.version, done, total });
       }
     };
-    await Promise.all([worker(), worker(), worker()]);
+    // A failure waits for the files on their way: one that ends later would say "downloading" again.
+    let failed: unknown;
+    const work = () =>
+      worker().catch((error) => {
+        next = missing.length;
+        failed = failed || error;
+      });
+    await Promise.all([work(), work(), work()]);
+    if (failed) throw failed;
   }
 
   // Drops this mini app's stored versions nothing points at any more, then the files no stored
@@ -537,7 +637,8 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
       return checking;
     },
     async markReady() {
-      const launch = await hot.start();
+      await hot.start();
+      const launch = launched!;
       if (timer) clearTimeout(timer);
       timer = undefined;
       if (!state || launch.source !== "stored" || state.active !== launch.version) return;
@@ -546,6 +647,15 @@ export function createHotUpdate(options: HotUpdateOptions): HotUpdate {
       state.lastGood = launch.version;
       await save();
       await exclusive(collect).catch(() => undefined);
+    },
+    async edit(change) {
+      await hot.start();
+      const launch = launched!;
+      await exclusive(async () => {
+        if (state) change(state, launch, preparing ? undefined : builtinVersion);
+        await save();
+        await collect();
+      });
     },
     async applyNow() {
       await hot.start();
@@ -599,8 +709,11 @@ function randomId(): string {
   return out;
 }
 
-/** Reads a URL's bytes: `fetch`, or `XMLHttpRequest` for `file:` URLs (packaged apps), which `fetch` does not read. */
-export function readUrl(url: string): Promise<Uint8Array> {
+/**
+ * Reads a URL's bytes: `fetch`, or `XMLHttpRequest` for `file:` URLs (packaged apps), which `fetch` does not read.
+ * `fresh` adds a query to the URL, so that no cache answers.
+ */
+export function readUrl(url: string, fresh?: boolean): Promise<Uint8Array> {
   if (url.indexOf("file:") === 0 || typeof fetch !== "function") {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
@@ -614,7 +727,7 @@ export function readUrl(url: string): Promise<Uint8Array> {
       xhr.send();
     });
   }
-  return fetch(url, { cache: "no-store" }).then((r) => {
+  return fetch(fresh ? freshUrl(url) : url, { cache: "no-store" }).then((r) => {
     if (!r.ok) throw new Error(`HTTP ${r.status} for ${url}`);
     return r.arrayBuffer().then((b) => new Uint8Array(b));
   });

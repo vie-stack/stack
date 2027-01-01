@@ -1,4 +1,5 @@
 import { checkShared, satisfies, type CompatIssue, type HostShared } from "@js-stack/micro";
+import { compareVersions } from "./app-select";
 import type { Release } from "./types";
 
 /** What hot-update keeps per mini app between launches (in the store). */
@@ -15,6 +16,8 @@ export interface AppState {
   failedStarts: number;
   /** The last launch of `active` did not call `markReady` in time. */
   timedOut: boolean;
+  /** Launches in a row in which `active` could not be read from the store. It is not a bad version for that. */
+  failedReads?: number;
   /** The kill switch was on in the last manifest: run the built-in version. */
   killed: boolean;
   /** The highest `seq` accepted per channel. */
@@ -39,7 +42,7 @@ export function initialState(deviceId: string): AppState {
 }
 
 /** Why a launch went back from a stored version. */
-export type RollbackReason = "not-ready" | "failed-starts" | "load-failed" | "killed";
+export type RollbackReason = "not-ready" | "failed-starts" | "load-failed" | "store-failed" | "killed";
 
 /** What {@link decideLaunch} chose. */
 export interface LaunchDecision {
@@ -53,9 +56,22 @@ export interface LaunchDecision {
   applied?: string;
 }
 
+const VERSION = /^v?\d+(\.\d+)*([-+].*)?$/;
+
+/**
+ * Whether the built-in version takes the place of `version`: it is the same or a newer one (see
+ * {@link compareVersions}). Versions that are not numbers (a commit's hash) have no order: only the same one is.
+ */
+export function isBuiltinNewer(builtin: string, version: string): boolean {
+  return (
+    version === builtin || (VERSION.test(version) && VERSION.test(builtin) && compareVersions(version, builtin) <= 0)
+  );
+}
+
 /**
  * Chooses the version to run at launch (pure: no storage). In order:
  *
+ * 0. Stored versions that are not newer than the built-in one (`builtin`: a store update brought it) are dropped.
  * 1. The kill switch is on: the built-in version.
  * 2. A pending version becomes active (its failed starts start at 0).
  * 3. The active version timed out last time (no `markReady` within the timeout) or has
@@ -67,9 +83,18 @@ export function decideLaunch(
   previous: AppState,
   maxFailedStarts: number,
   has: (version: string) => boolean,
+  builtin?: string,
 ): LaunchDecision {
   const state: AppState = { ...previous, bad: previous.bad.slice(), seq: { ...previous.seq } };
   const out: LaunchDecision = { state, version: null };
+  const drop = (version: string | null) => (version && builtin && isBuiltinNewer(builtin, version) ? null : version);
+  state.pending = drop(state.pending);
+  state.lastGood = drop(state.lastGood);
+  if (state.active && !drop(state.active)) {
+    state.active = null;
+    state.failedStarts = 0;
+    state.timedOut = false;
+  }
   if (state.killed) {
     if (state.active) out.rolledBack = { from: state.active, to: null, reason: "killed" };
     state.active = null;

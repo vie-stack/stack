@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { webCrypto } from "../crypto";
 import { storedName, verifyAppManifest, verifyManifest } from "../manifest";
-import { APP_MANIFEST_FORMAT, type PublicKeyJwk } from "../types";
+import { filesFolder } from "../signed";
+import { APP_MANIFEST_FORMAT, SCRIPT_MANIFEST_FORMAT, type PublicKeyJwk } from "../types";
 import {
   buildAppRelease,
   buildRelease,
@@ -24,10 +25,11 @@ export const USAGE = `hot-update: build, sign and check releases of a mini app o
 
   hot-update build --dir <built mini app> --out <release folder> --version <version>
                    [--channel <name>] [--rollout <0-100>] [--kill-switch] [--min-shell <version>]
-                   [--app <name>] [--key-id <id>] [--key-file <file>]
+                   [--app <name>] [--files-dir <name>] [--key-id <id>] [--key-file <file>]
       Hashes the built mini app, finds the links of its JavaScript and CSS, and writes
       <out>/files/<sha256>.<ext> and <out>/versions/<version>.json. With --channel it also signs
       <out>/<channel>.json. Upload <out> to any static host (keep the old files/).
+      --files-dir names that folder of files (default "files"): the filesDir of createHotUpdate.
 
   hot-update build-app --dir <web build> --out <release folder> --version <version> --app <app id>
                        [--entry <page>] [--min-shell <native version>] [--channel <name>]
@@ -46,12 +48,13 @@ export const USAGE = `hot-update: build, sign and check releases of a mini app o
       kill switch on (--kill-switch) or off (without it), or point the channel back at an older
       version (a rollback; the manifest gets a higher seq, so devices take it).
 
-  hot-update csp --cdn <origin> [--html <built index.html>]
+  hot-update csp --cdn <origin> [--html <built index.html>] [--cached-scripts]
       Prints the Content-Security-Policy the store package needs: the CDN in connect-src, blob:
       for scripts, styles, images, fonts and media (the verified files run from blob: URLs), and
       a hash for each inline script of --html (the shell's index.html: the legacy polyfills).
 
   hot-update verify --out <release folder> --channel <name> --public-key <file>
+                    [--files-dir <name>]
       Checks the channel's signature with a public key file (from keygen) and every file's
       SHA-256 and size. Exits with 1 when something does not match.
 
@@ -70,6 +73,7 @@ export async function main(argv: string[], log = console.log, error = console.er
     args: rest,
     options: {
       out: { type: "string" },
+      "files-dir": { type: "string" },
       dir: { type: "string" },
       version: { type: "string" },
       channel: { type: "string" },
@@ -83,6 +87,7 @@ export async function main(argv: string[], log = console.log, error = console.er
       "public-key": { type: "string" },
       cdn: { type: "string" },
       html: { type: "string" },
+      "cached-scripts": { type: "boolean" },
     },
     strict: true,
   });
@@ -91,6 +96,10 @@ export async function main(argv: string[], log = console.log, error = console.er
     if (typeof v !== "string" || !v) throw new Error(`${command} needs --${name}. Run hot-update --help.`);
     return v;
   };
+  const filesDir = values["files-dir"];
+  if (filesDir !== undefined && command !== "build" && command !== "verify")
+    throw new Error(`--files-dir is for build and verify, not ${command}.`);
+  const folder = filesFolder(filesDir);
   const keyId = values["key-id"] || process.env.HOT_UPDATE_KEY_ID || "default";
   const rollout = values.rollout === undefined ? undefined : Number(values.rollout);
 
@@ -108,6 +117,7 @@ export async function main(argv: string[], log = console.log, error = console.er
       out: required("out"),
       version: required("version"),
       app: values.app,
+      filesDir,
       minShell: values["min-shell"],
       channel,
       rollout,
@@ -119,7 +129,7 @@ export async function main(argv: string[], log = console.log, error = console.er
     const r = built.release;
     const bytes = r.files.reduce((n, f) => n + f.size, 0);
     log(
-      `Built ${r.app} ${r.version}: ${r.files.length} files, ${bytes} bytes (${built.written.length} new in files/).`,
+      `Built ${r.app} ${r.version}: ${r.files.length} files, ${bytes} bytes (${built.written.length} new in ${folder}).`,
     );
     if (built.signed) log(`Signed ${channel}.json with key "${keyId}".`);
     return 0;
@@ -170,7 +180,8 @@ export async function main(argv: string[], log = console.log, error = console.er
     return 0;
   }
   if (command === "csp") {
-    log(contentSecurityPolicy(required("cdn"), values.html ? readFileSync(values.html, "utf8") : undefined));
+    const html = values.html ? readFileSync(values.html, "utf8") : undefined;
+    log(contentSecurityPolicy(required("cdn"), html, !!values["cached-scripts"]));
     return 0;
   }
   if (command === "verify") {
@@ -183,17 +194,19 @@ export async function main(argv: string[], log = console.log, error = console.er
     const crypto = webCrypto();
     if (!crypto) throw new Error("This Node has no crypto.subtle.");
     const verify = envelope.format === APP_MANIFEST_FORMAT ? verifyAppManifest : verifyManifest;
-    const release = await verify(text, { publicKeys: { [keyFile.keyId]: keyFile.jwk }, crypto, app, channel });
+    // A mini app's release is of ES modules or a plain script.
+    const format = envelope.format === SCRIPT_MANIFEST_FORMAT ? SCRIPT_MANIFEST_FORMAT : undefined;
+    const release = await verify(text, { publicKeys: { [keyFile.keyId]: keyFile.jwk }, crypto, app, channel, format });
     const problems: string[] = [];
     for (const f of release.files) {
-      const path = join(out, "files", storedName(f));
+      const path = join(out, folder, storedName(f));
       if (!existsSync(path)) {
-        problems.push(`missing files/${storedName(f)} (${f.path})`);
+        problems.push(`missing ${folder}${storedName(f)} (${f.path})`);
         continue;
       }
       const data = readFileSync(path);
       if (data.length !== f.size || createHash("sha256").update(data).digest("hex") !== f.sha256) {
-        problems.push(`files/${storedName(f)} (${f.path}) does not match the manifest`);
+        problems.push(`${folder}${storedName(f)} (${f.path}) does not match the manifest`);
       }
     }
     if (problems.length) {

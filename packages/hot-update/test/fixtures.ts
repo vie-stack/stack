@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { IDBFactory } from "fake-indexeddb";
@@ -70,6 +70,37 @@ export function fakeDist(dir: string, version: string, options: { solid?: string
   });
 }
 
+/**
+ * The same mini app as one plain script, as `microFederation({ preset: "webos4" })` leaves it: it sets the
+ * global `hello`, and names its style sheet from its own address, or asks its script tag for it. `links`: as an
+ * older version of micro wrote it, for the CLI to find. `fault`: where it throws (`run`, `init`, `get`, `module`).
+ */
+export function fakeScriptDist(
+  dir: string,
+  version: string,
+  o: { solid?: string; fault?: string; links?: boolean } = {},
+) {
+  fakeDist(dir, version);
+  const manifest = JSON.parse(readFileSync(join(dir, "mf-manifest.json"), "utf8"));
+  manifest.metaData.remoteEntry.type = "global";
+  writeTree(dir, {
+    "mf-manifest.json": JSON.stringify(manifest),
+    "remoteEntry.js": [
+      `self["hello"]=(function(__jsStackMeta){`,
+      `function fault(at) { if (at === ${JSON.stringify(o.fault || "")}) throw new Error("fault: " + at); }`,
+      `fault("run");`,
+      o.links
+        ? `var css = new URL("./assets/style.css",__jsStackMeta.url).href;`
+        : `var m = __jsStackMeta, css = m.file ? m.file("assets/style.css") : new URL("./" + "assets/style.css",m.url).href;`,
+      `return { init: function () { fault("init"); }, get: function () { fault("get"); return Promise.resolve(function () {`,
+      `  fault("module");`,
+      `  return { default: { meta: { name: "hello", version: ${JSON.stringify(version)}, title: css }, mount: function () {} } }; }); } };`,
+      `})((function(s){return{url:s&&s.src||location.href,file:s&&s.__jsStackFile}})(document.currentScript));`,
+    ].join("\n"),
+  });
+  for (const chunk of ["assets/part.js", "assets/lazy.js"]) rmSync(join(dir, chunk));
+}
+
 /** One signing key, made once per test file. */
 export function testKey(keyId = "test") {
   const { privateKey, publicKey } = generateKeys();
@@ -78,9 +109,14 @@ export function testKey(keyId = "test") {
 
 /**
  * An app's release folders: `builtin` (1.0.0, in the "store package") and `cdn` with versions
- * built on demand. `read` serves both as the client would see them.
+ * built on demand, their files in `filesDir`. `read` serves both as the client would see them.
  */
-export function releaseSetup(key = testKey()) {
+export function releaseSetup(
+  key = testKey(),
+  dist: (dir: string, version: string, o?: { solid?: string }) => void = fakeDist,
+  builtin = "1.0.0",
+  filesDir?: string,
+) {
   const root = tempDir();
   const builtinDir = join(root, "app/builtin/hello");
   const cdnDir = join(root, "cdn/hello");
@@ -90,8 +126,14 @@ export function releaseSetup(key = testKey()) {
   const built: Record<string, true> = {};
   const sign = { privateKey: key.privateKey, keyId: key.keyId };
 
-  fakeDist(join(src, "1.0.0"), "1.0.0");
-  buildRelease({ dir: join(src, "1.0.0"), out: builtinDir, version: "1.0.0", channel: "builtin", ...sign });
+  /** Puts `version` in the "store package", as a store update does. */
+  function pack(version: string) {
+    rmSync(builtinDir, { recursive: true, force: true });
+    dist(join(src, "builtin-" + version), version);
+    const dir = join(src, "builtin-" + version);
+    buildRelease({ dir, out: builtinDir, version, channel: "builtin", filesDir, ...sign });
+  }
+  pack(builtin);
 
   const setup = {
     key,
@@ -99,6 +141,7 @@ export function releaseSetup(key = testKey()) {
     cdnUrl: "https://cdn.test/hello/",
     cdnDir,
     reads,
+    pack,
     /** Builds `version` into the CDN folder (once) and publishes it on `channel`. */
     publish(
       version: string,
@@ -106,8 +149,8 @@ export function releaseSetup(key = testKey()) {
       opts: { rollout?: number; killSwitch?: boolean; minShell?: string; solid?: string } = {},
     ) {
       if (!built[version]) {
-        fakeDist(join(src, version), version, { solid: opts.solid });
-        buildRelease({ dir: join(src, version), out: cdnDir, version, minShell: opts.minShell });
+        dist(join(src, version), version, { solid: opts.solid });
+        buildRelease({ dir: join(src, version), out: cdnDir, version, minShell: opts.minShell, filesDir });
         built[version] = true;
       }
       return publishChannel({
@@ -126,6 +169,7 @@ export function releaseSetup(key = testKey()) {
     async read(url: string): Promise<Uint8Array> {
       reads.push(url);
       let path: string | undefined;
+      url = url.split("?")[0];
       if (url.startsWith(setup.builtinUrl)) path = join(builtinDir, url.slice(setup.builtinUrl.length));
       else if (url.startsWith(setup.cdnUrl)) {
         if (offline) throw new Error("offline");
@@ -141,6 +185,23 @@ export function releaseSetup(key = testKey()) {
     },
   };
   return setup;
+}
+
+/**
+ * `fetch` of Chromium before 64: it knows no `cache` option, and its HTTP cache keeps every answer for good.
+ * `server` answers what it does not have; `asked` lists those requests.
+ */
+export function oldFetch(server: (url: string) => Promise<Uint8Array>) {
+  const cache = new Map<string, Uint8Array>();
+  const asked: string[] = [];
+  const fetch = async (url: string) => {
+    if (!cache.has(url)) {
+      asked.push(url);
+      cache.set(url, await server(url));
+    }
+    return new Response(cache.get(url) as BodyInit);
+  };
+  return { fetch, asked, Request: class {} };
 }
 
 /** A fresh fake IndexedDB: one "TV". `store()` opens it again, as a new launch does. */
@@ -176,10 +237,74 @@ export function fakeModules() {
 }
 
 /** Waits until `ok()` holds (polling), for background work. */
-export async function until(ok: () => boolean, ms = 3000) {
+export async function until(ok: () => boolean | Promise<boolean>, ms = 3000) {
   const end = Date.now() + ms;
-  while (!ok()) {
+  while (!(await ok())) {
     if (Date.now() > end) throw new Error("timed out");
     await new Promise((r) => setTimeout(r, 5));
   }
+}
+
+/**
+ * The IndexedDB of a packaged app on webOS 4 (Chrome 53, a `file:` page): it opens and reads, and refuses a
+ * write with QuotaExceededError when `takes` (its key, its bytes) says so. By default every one, one
+ * byte too; the TV also took 1 to 100 KB and refused 200, and that changes from run to run.
+ */
+export function limitedIdb(takes: (key: string, bytes: number) => boolean = () => false): IDBFactory {
+  const idb = new IDBFactory();
+  const open = idb.open.bind(idb);
+  idb.open = (name, version) => {
+    const req = open(name, version);
+    req.addEventListener("success", () => {
+      const db = req.result;
+      const transaction = db.transaction.bind(db);
+      db.transaction = (stores, mode) => {
+        const t = transaction(stores, mode);
+        const objectStore = t.objectStore.bind(t);
+        t.objectStore = (s) => {
+          const o = objectStore(s);
+          const put = o.put.bind(o);
+          o.put = (value, key) => {
+            const size = value && value.byteLength !== undefined ? value.byteLength : JSON.stringify(value).length;
+            if (!takes(String(key), size)) {
+              const quota = new DOMException("Encountered full disk while committing.", "QuotaExceededError");
+              Object.defineProperty(t, "error", { value: quota });
+              queueMicrotask(() => t.abort());
+            }
+            return put(value, key);
+          };
+          return o;
+        };
+        return t;
+      };
+    });
+    return req;
+  };
+  return idb;
+}
+
+/** A browser's localStorage: `quota` bytes, 2 for each character of a key or a value. */
+export function fakeStorage(quota = 10 * 1024 * 1024) {
+  const map = new Map<string, string>();
+  const used = () => {
+    let n = 0;
+    map.forEach((v, k) => (n += 2 * (k.length + v.length)));
+    return n;
+  };
+  const storage: Storage = {
+    get length() {
+      return map.size;
+    },
+    key: (i) => Array.from(map.keys())[i] ?? null,
+    getItem: (k) => map.get(k) ?? null,
+    setItem(k, v) {
+      const had = map.get(k);
+      if (used() - (had === undefined ? 0 : 2 * (k.length + had.length)) + 2 * (k.length + v.length) > quota)
+        throw new DOMException("exceeded the quota", "QuotaExceededError");
+      map.set(k, v);
+    },
+    removeItem: (k) => void map.delete(k),
+    clear: () => map.clear(),
+  };
+  return { storage, map, used };
 }

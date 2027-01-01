@@ -35,7 +35,7 @@ Each optional part is its own subpath, so an app pays only for what it imports:
 | `@js-stack/micro/solid`     | the host, to render a mini app in Solid | about 80 B more                                           |
 | `@js-stack/micro/remote`    | a mini app's entry                      | about 130 B (nothing of the host side)                    |
 | `@js-stack/micro/vite`      | `vite.config.js` (Node only)            | not shipped to the browser                                |
-| `@js-stack/micro/polyfills` | the legacy polyfills' source, a string  | about 380 B more (the TV preset inlines it in index.html) |
+| `@js-stack/micro/polyfills` | the legacy polyfills' source, a string  | about 380 B more (the TV presets inline it in index.html) |
 
 The federation runtime (`@module-federation/runtime`, about 21 KB min+gzip) is in every host
 already: the build plugin puts it there. `pnpm size` in this repository measures the numbers above.
@@ -270,13 +270,14 @@ export default defineConfig({
 It leaves `build.target` to Vite (its default, or what the config sets) and adds no polyfills,
 unless you ask for them:
 
-| Option        | What it does                                                                                                                                         | Default                                               |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `preset`      | `"tv"`: the defaults for TVs and old engines (see [Running on TVs and old engines](#running-on-tvs-and-old-engines)). The options below win over it. | none                                                  |
-| `singletons`  | Package names or `@scope/*` patterns to share as singletons. Replaces the whole list.                                                                | `DEFAULT_SINGLETONS` (with `"tv"`: + `TV_SINGLETONS`) |
-| `buildTarget` | Vite's `build.target` when the Vite config sets none. `false` leaves Vite's default.                                                                 | `false` (with `"tv"`: `"chrome68"`, `TV_TARGET`)      |
-| `polyfills`   | Put `LEGACY_POLYFILLS` first in `index.html`.                                                                                                        | `false` (with `"tv"`: `true`)                         |
-| `root`        | The folder of the app's package.json.                                                                                                                | the current directory                                 |
+| Option        | What it does                                                                                                                                                                                                                          | Default                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `preset`      | `"tv"`: the defaults for TVs and old engines (see [Running on TVs and old engines](#running-on-tvs-and-old-engines)); `"webos4"`: for Chrome 53, as plain scripts (see [webOS 4](#webos-4-chrome-53)). The options below win over it. | none                                                                                             |
+| `singletons`  | Package names or `@scope/*` patterns to share as singletons. Replaces the whole list.                                                                                                                                                 | `DEFAULT_SINGLETONS` (with a preset: + `TV_SINGLETONS`)                                          |
+| `buildTarget` | Vite's `build.target` when the Vite config sets none. `false` leaves Vite's default.                                                                                                                                                  | `false` (with `"tv"`: `"chrome68"`, `TV_TARGET`; with `"webos4"`: `"chrome53"`, `WEBOS4_TARGET`) |
+| `polyfills`   | Put `LEGACY_POLYFILLS` first in `index.html`.                                                                                                                                                                                         | `false` (with a preset: `true`; `"webos4"` adds `WEBOS4_POLYFILLS`)                              |
+| `classic`     | `vite build` writes plain scripts instead of ES modules: `remoteEntry.js` sets a global, a page loads one script.                                                                                                                     | `false` (with `"webos4"`: `true`)                                                                |
+| `root`        | The folder of the app's package.json.                                                                                                                                                                                                 | the current directory                                                                            |
 
 `sharedSingletons({ root, singletons, preset })` returns the `shared` config alone, for a config
 that calls `federation()` itself.
@@ -451,7 +452,39 @@ What is **not** tested: running on a real Chromium 68 or on webOS or Tizen devic
 check is static: a built-in it does not list, or a call it cannot see in the text, would pass it.
 Try a new release on the oldest device you support.
 
-ES module remotes need `<script type="module">` and dynamic `import()`: Chromium 63 and newer.
+ES module remotes need `<script type="module">` and dynamic `import()`: Chromium 63 and newer. Older
+engines need the preset below.
+
+### webOS 4 (Chrome 53)
+
+webOS 4 has no ES modules and no `import()`, and its packaged apps open from `file:`. Build the host and
+every mini app with `preset: "webos4"`:
+
+```js
+// vite.config.js of a mini app; the host's is the same without `exposes`
+base: "./",
+plugins: [microFederation({ name: "news", preset: "webos4", exposes: { "./entry": "./src/entry.tsx" } })],
+```
+
+It is `preset: "tv"` with these differences:
+
+- `build.target: "chrome53"` (`WEBOS4_TARGET`), so async functions and object spread are lowered too.
+- `WEBOS4_POLYFILLS` after `LEGACY_POLYFILLS`: `Object.values`, `Object.entries`,
+  `Object.getOwnPropertyDescriptors` (Chrome 54), `padStart` and `padEnd` (57), `Promise.prototype.finally` and
+  `Symbol.asyncIterator` (63). What else your own code calls that Chrome 53 lacks is yours to polyfill
+  (`Element.append`, `AbortController`, ...).
+- `classic: true`: once Vite and the federation plugin have written their ES modules, they are bundled again
+  into plain scripts. A mini app's `remoteEntry.js` is one script that sets the global `name`
+  (`remoteEntry.type` is `"global"` in `mf-manifest.json`), and its own `index.html` holds its script. A host's
+  `index.html` loads one script, and it keeps no `remoteEntry.js` nor manifest when it exposes nothing.
+
+What it costs: nothing is loaded lazily (every `import()` of the app is in the one script), and an `import()` of
+any other URL rejects, so such a host loads plain script mini apps only. `vite dev` still serves ES modules: use
+a current browser there. No source maps are kept.
+
+A host with plain `@js-stack/micro` loads such a mini app by its manifest URL, as any other;
+[`@js-stack/hot-update`](../hot-update/README.md#webos-4-plain-scripts) updates it. `pnpm webos4:check` builds the example this
+way and runs it from `file:`, and `test/classic.test.ts` runs both outputs where `import()` rejects.
 
 ## Limits
 

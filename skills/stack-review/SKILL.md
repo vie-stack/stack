@@ -82,8 +82,8 @@ Present the review in this order:
 ### Tests (see `stack-testing`)
 
 - [ ] Each new behavior has a test that names it; errors assert `code` and the message.
-- [ ] `pnpm test`, `pnpm typecheck` pass; `pnpm example:check` passes when the example or the
-      preset changed, `pnpm subpixel:check` and `pnpm backdrop:check` when the renderer did.
+- [ ] `pnpm test`, `pnpm typecheck` pass; `pnpm example:check` and `pnpm webos4:check` pass when the example,
+      the preset or hot-update changed, `pnpm subpixel:check` and `pnpm backdrop:check` when the renderer did.
 
 ### Docs and guidance
 

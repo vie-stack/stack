@@ -1,9 +1,9 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createModules, loadOrder, rewrite, type Release } from "@js-stack/hot-update";
+import { createModules, loadOrder, rewrite, SCRIPT_MANIFEST_FORMAT, type Release } from "@js-stack/hot-update";
 import { buildRelease, findLinks, main } from "@js-stack/hot-update/node";
-import { fakeDist, fakeModules, tempDir, testKey, writeTree } from "./fixtures";
+import { fakeDist, fakeModules, fakeScriptDist, tempDir, testKey, writeTree } from "./fixtures";
 
 const ctx = (paths: string[], publicPath?: string) => ({ paths: new Set(paths), publicPath });
 
@@ -122,23 +122,87 @@ describe("buildRelease", () => {
     expect(buildRelease({ dir: join(dir, "dist"), out, version: "2.0.0" }).written).toEqual([]);
   });
 
-  it("refuses a static import cycle and a classic-script remote entry", () => {
+  it("writes the files of either kind into the folder named by filesDir, a plain name only", () => {
+    for (const dist of [fakeDist, fakeScriptDist]) {
+      const dir = tempDir();
+      dist(join(dir, "dist"), "2.0.0");
+      const build = (filesDir?: string) =>
+        buildRelease({ dir: join(dir, "dist"), out: join(dir, "out"), version: "2.0.0", filesDir });
+      for (const bad of ["", ".", "..", "a/b", "../a", "a\\b"])
+        expect(() => build(bad)).toThrow(/is not a plain folder name/);
+      expect(existsSync(join(dir, "out"))).toBe(false);
+      const { written } = build("bundle");
+      expect(readdirSync(join(dir, "out/bundle")).sort()).toEqual(written.sort());
+      expect(readdirSync(join(dir, "out")).sort()).toEqual(["bundle", "versions"]);
+    }
+  });
+
+  it("refuses a static import cycle", () => {
     const dir = tempDir();
     fakeDist(dir, "1.0.0", { cycle: true });
     expect(() => buildRelease({ dir, out: join(dir, "out"), version: "1" })).toThrow(
       /static import cycle: assets\/part.js -> remoteEntry.js -> assets\/part.js/,
     );
-    const classic = tempDir();
-    writeTree(classic, {
-      "mf-manifest.json": JSON.stringify({
-        name: "hello",
-        metaData: { remoteEntry: { name: "remoteEntry.js", type: "global" } },
-      }),
-      "remoteEntry.js": "var hello = {};",
-    });
-    expect(() => buildRelease({ dir: classic, out: join(classic, "out"), version: "1" })).toThrow(
-      /remote entry of "hello" is of type "global": hot-update loads ES module remote entries only/,
-    );
+  });
+
+  it("records a plain script remote, its global and its links, and signs it with a format of its own", () => {
+    const dir = tempDir();
+    const out = join(dir, "out");
+    fakeScriptDist(join(dir, "dist"), "1.0.0", { links: true });
+    const sign = { channel: "production", privateKey: testKey().privateKey };
+    const built = buildRelease({ dir: join(dir, "dist"), out, version: "1.0.0", ...sign });
+    expect(built.release).toMatchObject({ remoteEntry: "remoteEntry.js", remoteType: "script", globalName: "hello" });
+    expect(built.warnings).toEqual([]);
+    expect(built.signed!.format).toBe(SCRIPT_MANIFEST_FORMAT);
+    expect(JSON.parse(built.signed!.payload)).toMatchObject({ remoteType: "script", globalName: "hello" });
+    const entry = built.release.files.find((f) => f.path === "remoteEntry.js")!;
+    expect(entry.links!.map((l) => l[0])).toEqual(["u"]);
+    // One that asks its script tag for its files needs no link: its text stays as it is.
+    fakeScriptDist(join(dir, "asks"), "1.0.0");
+    const asks = buildRelease({ dir: join(dir, "asks"), out: join(dir, "out3"), version: "1.0.0" });
+    expect(asks.release.files.find((f) => f.path === "remoteEntry.js")).not.toHaveProperty("links");
+    expect(asks.warnings).toEqual([]);
+    // An ES module release keeps its format and says nothing new.
+    fakeDist(join(dir, "module"), "1.0.0");
+    const module = buildRelease({ dir: join(dir, "module"), out: join(dir, "out2"), version: "1.0.0", ...sign });
+    expect(module.signed!.format).toBe("js-stack-hot-update/1");
+    expect(module.release).not.toHaveProperty("remoteType");
+  });
+
+  it("takes the smallest plain script remote, whose global is the mini app's name", () => {
+    const dir = tempDir();
+    const type = (type: string) =>
+      writeTree(dir, {
+        "remoteEntry.js": "var app = { init: function () {}, get: function () {} };",
+        "mf-manifest.json": JSON.stringify({
+          name: "app",
+          metaData: { publicPath: "auto", remoteEntry: { path: "", name: "remoteEntry.js", type } },
+          shared: [],
+        }),
+      });
+    const build = () => buildRelease({ dir, out: join(tempDir(), "out"), version: "1.0.0" });
+    for (const t of ["global", "var"]) {
+      type(t);
+      expect(build().release).toMatchObject({ remoteType: "script", globalName: "app" });
+    }
+    for (const t of ["system", "commonjs"]) {
+      type(t);
+      expect(build).toThrow(new RegExp(`remote entry of "app" is of type "${t}": hot-update loads ES modules`));
+    }
+  });
+
+  it("refuses a plain script remote that could load code by URL: another chunk, or an import()", () => {
+    const dir = tempDir();
+    const build = () => buildRelease({ dir, out: join(tempDir(), "out"), version: "1.0.0" });
+    fakeScriptDist(dir, "1.0.0", { links: true });
+    writeTree(dir, { "assets/chunk.js": "self.chunk = 1;" });
+    expect(build).toThrow(/assets\/chunk.js: a plain script remote is one file/);
+    fakeScriptDist(tempDir(), "1.0.0");
+    rmSync(join(dir, "assets/chunk.js"));
+    writeTree(dir, { "remoteEntry.js": `var hello = {}; function f(u) { return import(u); }` });
+    expect(build).toThrow(/remoteEntry.js:1: import\(\) in a plain script/);
+    writeTree(dir, { "remoteEntry.js": `var hello = { at: document.currentScript.src };` });
+    expect(build().warnings).toEqual([expect.stringMatching(/reads its own address/)]);
   });
 
   it("gives files whose links all lead to other blobs", () => {
@@ -202,6 +266,54 @@ describe("the hot-update CLI", () => {
     writeTree(join(dir, "rel/files"), { [`${css.sha256}.css`]: "body{}" });
     expect(await main(verify, log, log)).toBe(1);
     expect(logs.join("\n")).toContain(`(assets/style.css) does not match the manifest`);
+  });
+
+  it("verifies a plain script release too, and notices a changed one", async () => {
+    const dir = tempDir();
+    const logs: string[] = [];
+    const log = (s: string) => logs.push(s);
+    const key = testKey("k1");
+    const out = join(dir, "rel");
+    fakeScriptDist(join(dir, "dist"), "2.0.0");
+    const sign = { channel: "production", privateKey: key.privateKey, keyId: "k1" };
+    buildRelease({ dir: join(dir, "dist"), out, version: "2.0.0", ...sign });
+    writeTree(dir, { "k1.json": JSON.stringify({ keyId: "k1", jwk: key.publicKey }) });
+    const verify = ["verify", "--out", out, "--channel", "production", "--public-key", join(dir, "k1.json")];
+    expect(await main(verify, log, log)).toBe(0);
+    expect(logs.join("\n")).toMatch(/production\.json OK: hello 2\.0\.0, .*files verified/);
+    const text = readFileSync(join(out, "production.json"), "utf8");
+    writeTree(out, { "production.json": text.replace("2.0.0", "2.0.1") });
+    await expect(main(verify, log, log)).rejects.toThrow(/signature .* does not match/);
+  });
+
+  it("builds and verifies with --files-dir; without it, or with another, the files are missing", async () => {
+    const dir = tempDir();
+    const logs: string[] = [];
+    const log = (s: string) => logs.push(s);
+    const key = testKey("k1");
+    const out = join(dir, "rel");
+    fakeDist(join(dir, "dist"), "2.0.0");
+    writeTree(dir, { "k1.json": JSON.stringify({ keyId: "k1", jwk: key.publicKey }), "k1.pem": key.privateKey });
+    const sign = ["--channel", "beta", "--key-id", "k1", "--key-file", join(dir, "k1.pem")];
+    const build = ["build", "--dir", join(dir, "dist"), "--out", out, "--version", "2.0.0", ...sign];
+    const env = { ...process.env };
+    delete process.env.HOT_UPDATE_PRIVATE_KEY;
+    try {
+      expect(await main([...build, "--files-dir", "bundle"], log, log)).toBe(0);
+      expect(logs.join("\n")).toContain("(6 new in bundle/)");
+      expect(existsSync(join(out, "files"))).toBe(false);
+      await expect(main([...build, "--files-dir", "../bundle"], log, log)).rejects.toThrow(
+        /is not a plain folder name/,
+      );
+    } finally {
+      process.env = env;
+    }
+    const verify = ["verify", "--out", out, "--channel", "beta", "--public-key", join(dir, "k1.json")];
+    expect(await main([...verify, "--files-dir", "bundle"], log, log)).toBe(0);
+    expect(await main(verify, log, log)).toBe(1);
+    expect(logs.join("\n")).toMatch(/missing files\/[0-9a-f]{64}\.js \(remoteEntry\.js\)/);
+    await expect(main([...verify, "--files-dir", ".."], log, log)).rejects.toThrow(/is not a plain folder name/);
+    await expect(main(["build-app", "--files-dir", "bundle"], log, log)).rejects.toThrow(/is for build and verify/);
   });
 
   it("refuses to sign without a private key", async () => {

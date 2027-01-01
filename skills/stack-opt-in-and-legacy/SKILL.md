@@ -55,8 +55,8 @@ and gzips it.
 Adding an opt-in subpath:
 
 1. Add `scripts/size/<sub>.ts`: the plain app plus the subpath.
-2. Add its dist module to `OPT_IN` (micro's `solid`, `vite` and `polyfills`, hot-update's
-   `js-crypto`, `tauri`, `app-indexeddb`, `node` and `node/*`, api's `auth` and `solid`, renderer's `animation`, `glide`, `virtual`,
+2. Add its dist module to `OPT_IN` (micro's `solid`, `vite`, `polyfills` and `node/*`, hot-update's
+   `js-crypto`, `script`, `local-storage` (and `disk`, which only it and `app-indexeddb` use), `tauri`, `app-indexeddb`, `node` and `node/*`, api's `auth` and `solid`, renderer's `animation`, `glide`, `virtual`,
    `stats`, `image-url`, `dynamic-texture`, `backdrop`, `resize`, `subpixel`, `solid`, `solid/jsx-runtime` and `solid/nav`, focus's `repeat` and `memory` today).
 3. `pnpm build && node scripts/size-check.mjs --write` (its budget), then `pnpm size`.
 
@@ -96,6 +96,9 @@ When it fails:
 - A built-in: if it is in your code, do not use it. If a dependency needs it, add a guarded
   polyfill to `LEGACY_POLYFILLS`, remove it from `APIS`, and update the polyfill lists in
   `scripts/legacy-check.mjs`, `AGENTS.md`, this skill and `packages/micro/README.md`.
+
+Chrome 53 (webOS 4) is a preset of its own, `microFederation({ preset: "webos4" })`: plain scripts, more
+polyfills (`WEBOS4_POLYFILLS`), checked by `pnpm webos4:check` (the `stack-testing` skill), not by `pnpm legacy`.
 
 What this does not prove: that the code runs on a real Chromium 68, webOS or Tizen device. The
 check is static, and `pnpm example:check` uses a current Chrome. Say that in PRs that touch it.

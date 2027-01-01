@@ -4,6 +4,43 @@ import { fromBase64Url, utf8, type HotCrypto } from "./crypto";
 import { HotUpdateError } from "./errors";
 import type { PublicKeyJwk, SignedManifest } from "./signed-types";
 
+/** Reads a URL's bytes. `fresh`: what a cache has of it will not do, the server must answer. */
+export type ReadUrl = (url: string, fresh?: boolean) => Promise<Uint8Array>;
+
+/** Whether `fetch` has no `cache` option here (Chromium before 64): it takes what the HTTP cache has, whatever is asked. */
+export function ignoresCacheOption(): boolean {
+  return typeof Request === "function" && !("cache" in Request.prototype);
+}
+
+/** `url` with a query no cache has seen. */
+export function freshUrl(url: string): string {
+  return url + (url.indexOf("?") < 0 ? "?" : "&") + "fresh=" + Math.random().toString(36).slice(2);
+}
+
+/**
+ * Reads a file of a release and checks it (`check` throws a `HotUpdateError`). One that is refused or does not
+ * come is asked for once more, `fresh`: a cache may keep a damaged answer for as long as the good one, and a
+ * file's name never changes. Throws what the check said, when it said something.
+ */
+export async function readChecked(
+  read: ReadUrl,
+  url: string,
+  check: (data: Uint8Array) => Promise<void>,
+): Promise<Uint8Array> {
+  const attempt = async (fresh?: boolean) => {
+    const data = await read(url, fresh);
+    await check(data);
+    return data;
+  };
+  try {
+    return await attempt();
+  } catch (first) {
+    return attempt(true).catch((error) => {
+      throw first instanceof HotUpdateError ? first : error;
+    });
+  }
+}
+
 /** What `verifyManifest` and `verifyAppManifest` check the payload against. */
 export interface VerifyOptions {
   /** The public keys the app trusts, by key id. */
@@ -14,6 +51,8 @@ export interface VerifyOptions {
   app: string;
   /** The channel the manifest must be for. Not checked when left out. */
   channel?: string;
+  /** The `format` a mini app's manifest must have. Default `MANIFEST_FORMAT`. */
+  format?: string;
 }
 
 /** Throws `BAD_MANIFEST` when the manifest is for another channel than the one asked for. */
@@ -78,6 +117,12 @@ export async function openSigned(text: string, options: VerifyOptions, format: s
 
 /** A safe relative path of a release file: no leading `/`, no `.` or `..` part, no backslash, `?` or `#`. */
 export const PATH = /^(?!\/)(?!.*(^|\/)\.\.?(\/|$))[^\\?#]+$/;
+
+/** The folder of a release's files, with its `/`. Throws when `name` (default `"files"`) is not a plain folder name. */
+export function filesFolder(name = "files"): string {
+  if (!/^(?!\.\.?$)[\w.-]+$/.test(name)) throw new Error(`filesDir "${name}" is not a plain folder name.`);
+  return name + "/";
+}
 
 /** The file name a release file has on the CDN, under `files/`: its SHA-256 and the extension of its path. */
 export function storedName(file: { path: string; sha256: string }): string {

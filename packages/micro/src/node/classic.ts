@@ -1,0 +1,239 @@
+// The classic output of the build preset (`microFederation({ classic: true })`, on with
+// `preset: "webos4"`), for engines without ES modules and `import()` (Chrome 53). The federation
+// plugin and Vite build ES modules in chunks; once they are written, this bundles them again into
+// one plain script: one for the remote entry, one for each page.
+import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join, posix, relative, resolve, sep } from "node:path";
+import { build, parseAst } from "vite";
+
+/**
+ * What stands for `import.meta` in a classic script: a parameter of the function around it. Its `url` is the
+ * script's own address, and its `file`, when the script tag has one (`__jsStackFile`, set by
+ * `@js-stack/hot-update/script`), gives the address of a file of the build. So the script's text needs no change
+ * to run from another place than its files.
+ */
+export const SCRIPT_META = "__jsStackMeta";
+const ADDRESS = "__jsStackAddress";
+const IMPORT = "__jsStackImport";
+const NO_IMPORT = "__jsStackNoImport";
+
+/** Options of {@link writeClassic}. */
+export interface ClassicOptions {
+  /** The build's output folder. */
+  dir: string;
+  /** The syntax to lower to (`chrome53`). */
+  target: string | string[] | false;
+  /** Vite's `build.minify`. */
+  minify: boolean | "oxc" | "terser" | "esbuild";
+  /** The JavaScript chunks the build wrote, relative to `dir`: they are deleted once bundled. */
+  chunks: string[];
+  /** The pages the build wrote, relative to `dir`. */
+  pages: string[];
+  /** The remote entry's file name, and the global it sets. Not set for an app that exposes nothing. */
+  remote?: { file: string; global: string };
+  /** The names of the federation manifests. */
+  manifests: string[];
+}
+
+interface Node {
+  type: string;
+  start: number;
+  end: number;
+  [key: string]: unknown;
+}
+
+const slashes = (path: string) => path.split(sep).join("/");
+
+function walk(node: Node, visit: (n: Node) => boolean | void): void {
+  if (visit(node)) return;
+  for (const key of Object.keys(node)) {
+    const v = node[key];
+    for (const c of Array.isArray(v) ? v : [v])
+      if (c && typeof c === "object" && typeof (c as Node).type === "string") walk(c as Node, visit);
+  }
+}
+
+const isMeta = (n: Node | undefined) =>
+  !!n && n.type === "MetaProperty" && (n.meta as { name: string }).name === "import";
+
+/** The text of a string literal, also of a template with nothing in it (minifiers write both). */
+function text(n: Node): string | undefined {
+  if (n.type === "Literal" && typeof n.value === "string") return n.value;
+  const quasis = n.type === "TemplateLiteral" && (n.quasis as unknown as { value: { cooked: string } }[]);
+  return quasis && quasis.length === 1 ? quasis[0].value.cooked : undefined;
+}
+
+/**
+ * Replaces what a classic script cannot hold in the module `from` (its path in the output folder):
+ *
+ * - `import.meta`: its addresses stay relative to `from`.
+ * - `import()` of a computed name: it finds the chunks (`chunks`, paths in the output folder) the
+ *   module names in a string (the federation plugin's bootstrap does so), and rejects for the rest.
+ * - A list of chunks to preload: they are no files any more, so it is empty.
+ */
+export function toClassic(code: string, from: string, chunks: string[] = []): string {
+  if (!/\bimport\b/.test(code)) return code;
+  const edits: [start: number, end: number, by: string][] = [];
+  const has = (path: string) => chunks.indexOf(path) >= 0;
+  const named: Record<string, true> = {};
+  const address = `${ADDRESS}(${JSON.stringify(from)},`;
+  const computed: number[] = [];
+  const visit = (n: Node): boolean | void => {
+    if (isMeta(n)) {
+      edits.push([n.start, n.end, `{url:${address}${JSON.stringify(posix.basename(from))})}`]);
+      return true;
+    }
+    const value = text(n);
+    if (value !== undefined && /^\.{1,2}\//.test(value) && has(posix.join(posix.dirname(from), value)))
+      named[value] = true;
+    if (n.type === "ImportExpression") {
+      const spec = text(n.source as Node);
+      if (spec === undefined || !/^\.{0,2}\//.test(spec)) computed.push(n.start);
+    } else if (n.type === "ArrayExpression") {
+      const items = (n.elements as (Node | null)[]).map((e) => (e ? text(e) : undefined));
+      if (items.length && items.every((i) => i !== undefined && has(posix.join(posix.dirname(from), i)))) {
+        edits.push([n.start, n.end, "[]"]);
+        return true;
+      }
+    } else if (n.type === "NewExpression" && (n.callee as { name?: string }).name === "URL") {
+      const [arg, base] = n.arguments as Node[];
+      if (base && base.type === "MemberExpression" && isMeta(base.object as Node)) {
+        edits.push([n.start, arg.start, `new URL(${address}`]);
+        edits.push([arg.end, n.end, "))"]);
+        walk(arg, visit);
+        return true;
+      }
+    }
+  };
+  walk(parseAst(code) as unknown as Node, visit);
+  const table = Object.keys(named).map((name) => `${JSON.stringify(name)}:()=>import(${JSON.stringify(name)})`);
+  for (const start of computed)
+    edits.push([start, start + "import".length, table.length ? `${IMPORT}({${table.join(",")}})` : NO_IMPORT]);
+  let out = code;
+  for (const [start, end, by] of edits.sort((a, b) => b[0] - a[0])) out = out.slice(0, start) + by + out.slice(end);
+  return out;
+}
+
+/** Bundles ES modules of the output folder into one classic script, to be written as `file`. */
+async function bundle(options: ClassicOptions, entries: string[], file: string, global?: string): Promise<string> {
+  const entry = "\0js-stack-classic";
+  // Modules are named by their real path.
+  const root = realpathSync(options.dir);
+  const path = (name: string) => JSON.stringify(slashes(resolve(root, name)));
+  const result = await build({
+    configFile: false,
+    envDir: false,
+    publicDir: false,
+    root,
+    logLevel: "warn",
+    plugins: [
+      {
+        name: "js-stack-micro:classic",
+        enforce: "pre",
+        resolveId: (id) => (id === entry ? id : undefined),
+        load: (id) =>
+          id === entry
+            ? global
+              ? `export * from ${path(entries[0])};`
+              : entries.map((e) => `import ${path(e)};`).join("\n")
+            : undefined,
+        transform(code, id) {
+          if (id === entry) return;
+          return { code: toClassic(code, slashes(relative(root, id.split("?")[0])), options.chunks), map: null };
+        },
+      },
+    ],
+    build: {
+      write: false,
+      target: options.target || undefined,
+      minify: options.minify,
+      modulePreload: false,
+      rolldownOptions: {
+        input: entry,
+        // An app build drops the exports of its entries.
+        preserveEntrySignatures: "strict",
+        output: { format: "iife", name: "container", exports: "named", codeSplitting: false },
+      },
+    },
+  });
+  const output = (Array.isArray(result) ? result : [result as { output: { type: string; code?: string }[] }])[0].output;
+  const code = (output.find((o) => o.type === "chunk") as { code: string }).code.trim();
+  const up = "../".repeat(file.split("/").length - 1) || "./";
+  // The script's own address is known only while it runs, so it is read here, once.
+  return [
+    global ? `self[${JSON.stringify(global)}]=` : "",
+    `(function(${SCRIPT_META}){`,
+    `function ${ADDRESS}(from,to){var u=new URL(to,"http://js-stack.invalid/"+from),p=u.href.slice(24),m=${SCRIPT_META};`,
+    `return u.host!=="js-stack.invalid"?u.href:m.file?m.file(p):new URL(${JSON.stringify(up)}+p,m.url).href}`,
+    `function ${NO_IMPORT}(id){return Promise.reject(new TypeError("This build has no import(): "+id))}`,
+    `function ${IMPORT}(files){return function(id){return files[id]?files[id]():${NO_IMPORT}(id)}}`,
+    `\n${code}\n`,
+    global ? "return container" : "",
+    `})((function(s){return{url:s&&s.src||location.href,file:s&&s.__jsStackFile}})(document.currentScript));\n`,
+  ].join("");
+}
+
+/** Bundles the written build into classic scripts (see the top of this file). */
+export async function writeClassic(options: ClassicOptions): Promise<void> {
+  const { dir, remote } = options;
+  const out: Record<string, string> = {};
+  if (remote) out[remote.file] = await bundle(options, [remote.file], remote.file, remote.global);
+  for (const page of options.pages) {
+    const at = posix.dirname(page);
+    let html = readFileSync(join(dir, page), "utf8");
+    const entries: string[] = [];
+    html = html.replace(/<script\b[^>]*\btype="module"[^>]*>\s*<\/script>\s*/g, (tag) => {
+      const src = /\bsrc="([^"?#]+)/.exec(tag);
+      const file = src && options.chunks.concat(moduleAssets(dir)).find((c) => sameFile(src[1], c, at));
+      if (!file) throw new Error(`${page}: ${tag.trim()} names no script of the build, so it cannot be made classic.`);
+      entries.push(file);
+      return "";
+    });
+    html = html
+      .replace(/<link\b[^>]*\brel="modulepreload"[^>]*>\s*/g, "")
+      // A file: page has no origin to ask with, so a style sheet with this attribute does not load there.
+      .replace(/(<link\b[^>]*?)\s+crossorigin(="[^"]*")?/g, "$1");
+    if (entries.length) {
+      const file = entries[entries.length - 1];
+      const code = await bundle(options, entries, remote ? page : file);
+      // A mini app's own page holds its script: the release of a mini app is its remote entry alone.
+      const tag = remote
+        ? `<script>${code.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--")}</script>`
+        : `<script src="${posix.relative(at, file) || file}"></script>`;
+      if (!remote) out[file] = code;
+      html = /<\/body>/i.test(html) ? html.replace(/<\/body>/i, () => `${tag}\n</body>`) : html + tag;
+    }
+    out[page] = html;
+  }
+  for (const file of moduleAssets(dir).concat(options.chunks, remote ? [] : options.manifests)) {
+    rmSync(join(dir, file), { force: true });
+    rmSync(join(dir, file + ".map"), { force: true });
+  }
+  for (const file of Object.keys(out)) writeFileSync(join(dir, file), out[file]);
+  if (!remote) return;
+  for (const name of options.manifests) {
+    const file = join(dir, name);
+    if (!existsSync(file)) continue;
+    const json = JSON.parse(readFileSync(file, "utf8"));
+    json.metaData.remoteEntry.type = "global";
+    json.metaData.globalName = remote.global;
+    // The chunks these lists name are in the remote entry now.
+    for (const part of [...(json.shared || []), ...(json.exposes || [])])
+      if (part.assets && part.assets.js) part.assets.js = { async: [], sync: [] };
+    writeFileSync(file, JSON.stringify(json));
+  }
+}
+
+/** The scripts the federation plugin writes as plain assets (the host's bootstrap). */
+function moduleAssets(dir: string): string[] {
+  const assets = join(dir, "assets");
+  if (!existsSync(assets) || !statSync(assets).isDirectory()) return [];
+  return readdirSync(assets)
+    .filter((f) => /^mf-entry-bootstrap.*\.js$/.test(f))
+    .map((f) => "assets/" + f);
+}
+
+/** Whether a page's `src` (under any `base`) is the file `file` of the build. */
+function sameFile(src: string, file: string, at: string): boolean {
+  return posix.normalize(posix.join(at, src)) === file || src === file || src.endsWith("/" + file);
+}
