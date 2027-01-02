@@ -477,7 +477,9 @@ It is `preset: "tv"` with these differences:
 - `classic: true`: once Vite and the federation plugin have written their ES modules, they are bundled again
   into plain scripts. A mini app's `remoteEntry.js` is one script that sets the global `name`
   (`remoteEntry.type` is `"global"` in `mf-manifest.json`), and its own `index.html` holds its script. A host's
-  `index.html` loads one script, and it keeps no `remoteEntry.js` nor manifest when it exposes nothing.
+  `index.html` loads one script, and it keeps no `remoteEntry.js` nor manifest when it exposes nothing. Neither
+  adds a `modulepreload` link, and the loop of them the federation plugin puts in `remoteEntry.js` is removed, also
+  with [`split`](#several-files).
 
 What it costs: nothing is loaded lazily (every `import()` of the app is in the one script, unless you
 [split](#several-files) it), and an `import()` of
