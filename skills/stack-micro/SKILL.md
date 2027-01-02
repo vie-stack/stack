@@ -87,7 +87,9 @@ Rules when changing it:
 - Other plugins may change the written scripts after `writeClassic` (a lowering plugin puts its helpers first in a file):
   `settleClassic`, in `closeBundle`, puts what is around a script inside its call (`enclose`) and names the file again.
 - The federation plugin sets `build.modulePreload` before ours: `microFederation` always replaces it with `classic`,
-  or a build adds preload links to chunks that are gone.
+  or a build adds preload links to chunks that are gone. The plugin also ends `remoteEntry.js` with a loop that adds
+  such links (`appendInitWarmup`): `dropWarmup` in `src/node/classic.ts` removes it from both plain outputs, known by
+  what it does in the syntax tree, not by its text. Look at it again when the plugin is upgraded.
 - `generateBundle` lowers the plain `.js` assets the federation plugin emits (the host's
   `mf-entry-bootstrap`) to the resolved `build.target`, which Vite does not.
 - The polyfills (`src/polyfills.ts`) go first in `index.html` (`transformIndexHtml`,

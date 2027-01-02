@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { microFederation } from "@js-stack/micro/vite";
 import { WEBOS4_POLYFILLS } from "@js-stack/micro/polyfills";
 import { toClassic } from "../src/node/classic";
+import { toSplit } from "../src/node/split";
 
 /*
  * The classic output (`preset: "webos4"`): a mini app and a host built by Vite and the federation plugin,
@@ -176,6 +177,63 @@ describe("toClassic", () => {
     expect(toClassic(`import(u)`, "assets/a.js", chunks)).toBe(`__jsStackNoImport(u)`);
     expect(toClassic(`import("https://x.test/a.js")`, "a.js")).toBe(`__jsStackNoImport("https://x.test/a.js")`);
     expect(toClassic(`for (const f of ["b.js"]) preload(f); import.meta`, "assets/a.js", chunks)).toMatch(/of \[\]\)/);
+  });
+});
+
+describe("the federation plugin's loop of preload links", () => {
+  const files = `["static/localSharedImportMap.js","static/libs.js","static/solid.js","static/player.js"]`;
+  // The end of a remoteEntry.js, as @module-federation/vite 1.26.0 writes it (`appendInitWarmup`).
+  const written = `
+if (typeof document !== 'undefined' && document.head) {
+  try {
+    for (const __mfWarmupPath of ${files}) {
+      const __mfWarmupLink = document.createElement('link');
+      __mfWarmupLink.rel = 'modulepreload';
+      __mfWarmupLink.crossOrigin = '';
+      __mfWarmupLink.href = new URL(__mfWarmupPath, import.meta.url).href;
+      document.head.appendChild(__mfWarmupLink);
+    }
+  } catch (__mfWarmupError) {}
+}
+`;
+  const LOOPS: Record<string, string> = {
+    "as written": written,
+    minified: `if(typeof document<"u"&&document.head)try{for(let e of ${files}){let t=document.createElement(\`link\`);t.rel=\`modulepreload\`,t.crossOrigin=\`\`,t.href=new URL(e,import.meta.url).href,document.head.appendChild(t)}}catch{}`,
+    lowered: `if(typeof document!=="undefined"&&document.head){try{for(var _i=0,_a=${files};_i<_a.length;_i++){var p=_a[_i];var l=document.createElement("link");l.rel="modulepreload";l.href=new URL(p,import.meta.url).href;document.head.appendChild(l);}}catch(e){}}`,
+  };
+  const chunks = ["static/localSharedImportMap.js", "static/libs.js", "static/solid.js", "static/player.js"];
+  const OUTPUTS: Record<string, (code: string) => string> = {
+    "one script": (code) => toClassic(code, "remoteEntry.js", chunks),
+    "several files": (code) => toSplit(code, "remoteEntry.js", chunks, (file) => file),
+  };
+  /** Runs a script's text on a page; gives the links it added, and what it set. */
+  const run = (code: string) => {
+    const links: unknown[] = [];
+    const document = { head: { appendChild: (tag: unknown) => links.push(tag) }, createElement: () => ({}) };
+    const self: Record<string, unknown> = {};
+    const address = (_: string, to: string) => new URL(to, "http://app.hot-update.invalid/").href;
+    new Function("document", "self", "__jsStackAddress", code)(document, self, address);
+    return { links, self };
+  };
+
+  for (const [output, convert] of Object.entries(OUTPUTS))
+    for (const [form, loop] of Object.entries(LOOPS))
+      it(`is not in ${output} (${form}), and the code around it stays`, () => {
+        const code = convert(`self.before = 1;${loop};self.after = 2;`);
+        expect(code).not.toContain("modulepreload");
+        expect(run(code)).toEqual({ links: [], self: { before: 1, after: 2 } });
+      });
+
+  it("is the only loop removed", () => {
+    for (const convert of Object.values(OUTPUTS)) {
+      // An outer loop stays, and so does one that adds other links.
+      const around = convert(`self.n = 0; for (const x of [1, 2]) { self.n += x; ${written} }`);
+      expect(run(around)).toEqual({ links: [], self: { n: 3 } });
+      const other = written.replace("'modulepreload'", "'stylesheet'").replace(files, `["a.css"]`);
+      expect(run(convert(other)).links).toMatchObject([
+        { rel: "stylesheet", href: "http://app.hot-update.invalid/a.css" },
+      ]);
+    }
   });
 });
 

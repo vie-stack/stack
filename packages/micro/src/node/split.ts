@@ -10,6 +10,7 @@ import { build, parseAst } from "vite";
 import {
   ADDRESS,
   addressEdits,
+  dropWarmup,
   edited,
   scriptHead,
   scriptTail,
@@ -143,11 +144,12 @@ function importsOf(code: string, from: string, chunks: string[]) {
 /**
  * Replaces what a plain script cannot hold in the ES chunk `from`: `import()` asks the loader by the chunk's
  * name (any other address is refused there), `import.meta` gives addresses from the script's own, and a list of
- * chunks to preload is empty.
+ * chunks to preload is empty. The federation plugin's loop of preload links is removed.
  */
 export function toSplit(code: string, from: string, chunks: string[], name: (file: string) => string): string {
   const edits: Edit[] = [];
   const visit = (n: Node): boolean | void => {
+    if (dropWarmup(n, edits)) return true;
     if (addressEdits(n, from, edits, visit)) return true;
     if (n.type === "ImportExpression") {
       const source = n.source as Node;

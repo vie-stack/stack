@@ -96,6 +96,31 @@ export function addressEdits(n: Node, from: string, edits: Edit[], visit: (n: No
   return true;
 }
 
+const LOOP = /^(For|ForOf|ForIn|While|DoWhile)Statement$/;
+
+/**
+ * Removes `n` when it is the loop the federation plugin ends a remote entry with (`appendInitWarmup`): it adds a
+ * `<link rel="modulepreload">` for each chunk, at `new URL(file, import.meta.url)`. Plain scripts are no modules, and
+ * the files it names are gone or have another name. It is known by what it does, so a minified or lowered one is
+ * found too. `true`: `n` is done.
+ */
+export function dropWarmup(n: Node, edits: Edit[]): boolean {
+  if (!LOOP.test(n.type)) return false;
+  let preloads = false;
+  let ownAddress = false;
+  walk(n.body as Node, (c) => {
+    // What is in a loop or a function of its own is not this loop's.
+    if (LOOP.test(c.type) || /Function/.test(c.type)) return true;
+    if (isMeta(c)) ownAddress = true;
+    if (c.type !== "AssignmentExpression" || text(c.right as Node) !== "modulepreload") return;
+    const { type, property } = c.left as Node & { property: Node & { name?: string } };
+    if (type === "MemberExpression" && (property.name === "rel" || text(property) === "rel")) preloads = true;
+  });
+  if (!preloads || !ownAddress) return false;
+  edits.push([n.start, n.end, ";"]);
+  return true;
+}
+
 /**
  * Replaces what a classic script cannot hold in the module `from` (its path in the output folder):
  *
@@ -103,6 +128,7 @@ export function addressEdits(n: Node, from: string, edits: Edit[], visit: (n: No
  * - `import()` of a computed name: it finds the chunks (`chunks`, paths in the output folder) the
  *   module names in a string (the federation plugin's bootstrap does so), and rejects for the rest.
  * - A list of chunks to preload: they are no files any more, so it is empty.
+ * - The federation plugin's loop of preload links: it is removed (`dropWarmup`).
  */
 export function toClassic(code: string, from: string, chunks: string[] = []): string {
   if (!/\bimport\b/.test(code)) return code;
@@ -111,6 +137,7 @@ export function toClassic(code: string, from: string, chunks: string[] = []): st
   const named: Record<string, true> = {};
   const computed: number[] = [];
   const visit = (n: Node): boolean | void => {
+    if (dropWarmup(n, edits)) return true;
     if (addressEdits(n, from, edits, visit)) return true;
     const value = text(n);
     if (value !== undefined && /^\.{1,2}\//.test(value) && has(posix.join(posix.dirname(from), value)))

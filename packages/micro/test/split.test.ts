@@ -94,6 +94,7 @@ beforeAll(() => app("news"), 30_000);
 function fakePage(dir: string, serve = (path: string): string | undefined => read(`${dir}/dist/${path}`)) {
   const base = "https://cdn.test/news/";
   const asked: string[] = [];
+  const links: unknown[] = [];
   const el = () => ({ relList: undefined, style: {}, setAttribute() {}, appendChild() {} });
   const document: Record<string, any> = {
     currentScript: null,
@@ -104,8 +105,8 @@ function fakePage(dir: string, serve = (path: string): string | undefined => rea
     getElementsByTagName: () => [],
     head: {
       appendChild(tag: { src: string; onload(): void; onerror(): void }) {
-        // Nothing but scripts: a list of chunks to preload would ask for "undefined".
-        if (!tag.src) throw new Error("A tag with no src.");
+        // Nothing but scripts is expected. Kept, not thrown: code that adds links may catch what they throw.
+        if (!tag.src) return void links.push(tag);
         asked.push(tag.src);
         setTimeout(() => run(tag), 1);
       },
@@ -141,7 +142,7 @@ function fakePage(dir: string, serve = (path: string): string | undefined => rea
     tag.onload();
   }
   run({ src: base + "remoteEntry.js", onload() {}, onerror() {} });
-  return { page, asked: () => asked.splice(0).map((u) => u.slice(base.length)) };
+  return { page, links, asked: () => asked.splice(0).map((u) => u.slice(base.length)) };
 }
 
 describe("split", () => {
@@ -172,7 +173,7 @@ describe("split", () => {
 
   it("loads what the first screen needs, a lazy part at its import(), each script once", async () => {
     const files = scripts("news");
-    const { page, asked } = fakePage("news");
+    const { page, asked, links } = fakePage("news");
     expect(asked()).toEqual([]);
     await page.news.init({});
     const first = asked();
@@ -192,6 +193,8 @@ describe("split", () => {
     expect((await entry.other()).other).toEqual(["lib bA", "function"]);
     expect(asked().sort()).toEqual([files.lazy, files["libs-lazy"], files.other].sort());
     expect(page.ran).toEqual(["entry", "lazy", "heavy"]);
+    // No preload link: the remote entry's loader knows the files, and plain scripts are no modules.
+    expect(links).toEqual([]);
     // No global but the container and what the federation runtime sets.
     expect(Object.keys(page).filter((k) => /jsStack/.test(k))).toEqual([]);
     for (const url of ["https://cdn.test/x.js", "./lazy.js", "constructor"])
